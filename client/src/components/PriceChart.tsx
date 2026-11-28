@@ -47,6 +47,8 @@ function verdictColor(op: Operation): string {
 }
 
 const CARD_WIDTH = 300;
+/** Distancia en píxeles a la que el cursor "engancha" una marca de compra o venta. */
+const MAGNET_PX = 12;
 
 function timeToIso(t: Time): string {
   if (typeof t === 'string') return t;
@@ -301,18 +303,36 @@ export function PriceChart({
       .sort((a, b) => String(a.time).localeCompare(String(b.time)));
     createSeriesMarkers(main, markers);
 
+    // Imán: con el zoom alejado un día mide menos de un píxel, pero la flecha siempre se dibuja
+    // del mismo tamaño. Se toma la marca más cercana al cursor dentro de MAGNET_PX, con cualquier zoom.
+    const opDays = [...opsByDate.keys()];
+    const nearestOps = (x: number): Operation[] | undefined => {
+      let best: string | undefined;
+      let bestDist = MAGNET_PX;
+      for (const day of opDays) {
+        const at = chart.timeScale().timeToCoordinate(day as Time);
+        if (at == null) continue;
+        const dist = Math.abs(at - x);
+        if (dist <= bestDist) {
+          bestDist = dist;
+          best = day;
+        }
+      }
+      return best ? opsByDate.get(best) : undefined;
+    };
+
     const byDate = new Map(series.map((p) => [p.date, p]));
     chart.subscribeCrosshairMove((param) => {
       const day = param.time ? timeToIso(param.time) : '';
       const p = byDate.get(day);
       setHover(p ? { date: p.date, open: p.open, high: p.high, low: p.low, close: p.close } : null);
-      // Si ese día hubo operaciones, se muestra su tarjeta al lado del cursor
-      const ops = opsByDate.get(day);
+      // Si hay una marca cerca del cursor, se muestra su tarjeta al lado
+      const ops = param.point ? nearestOps(param.point.x) : undefined;
       setCard(ops && param.point ? { x: param.point.x, y: param.point.y, ops } : null);
     });
-    // Un clic sobre un día con operaciones abre la operación (la primera, si hubo varias)
+    // Un clic cerca de una marca abre la operación (la primera, si ese día hubo varias)
     chart.subscribeClick((param) => {
-      const ops = param.time ? opsByDate.get(timeToIso(param.time)) : undefined;
+      const ops = param.point ? nearestOps(param.point.x) : undefined;
       if (ops?.length) navigate(`/operacion/${ops[0].id}`);
     });
 
