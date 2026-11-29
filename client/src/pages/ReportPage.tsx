@@ -97,7 +97,15 @@ export function ReportPage() {
         <p className="tabular text-sm text-muted">
           De la ganancia total: {money(s.unrealized, currency, true)} en lo que tenés hoy, {money(s.realized, currency, true)} en ventas ya hechas y{' '}
           {money(s.dividends, currency, true)} en dividendos. Es un {pct(s.totalGainPct)} sobre los {money(s.peakCapital, currency)} que llegaste a
-          tener puestos.
+          tener puestos{currency === 'ARS' && ', en pesos sin descontar la inflación'}.
+          {/* Igual que en la portada: en pesos, la ganancia suma pesos de distintos años como si valieran lo mismo */}
+          {currency === 'ARS' && p.realReturn && (
+            <>
+              {' '}
+              Descontada la inflación (IPC del INDEC), la ganancia es de{' '}
+              <span className={`font-medium ${tone(p.realReturn.gain)}`}>{money(p.realReturn.gain, 'ARS', true)}</span>, en pesos de hoy.
+            </>
+          )}
         </p>
       </Block>
 

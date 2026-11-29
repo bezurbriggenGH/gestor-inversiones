@@ -86,8 +86,21 @@ export class DateSeries {
   }
 
   at(date: string): number {
+    return this.values[this.indexAt(date)];
+  }
+
+  /**
+   * La fecha del dato que usa `at`: en un día sin dato, la del último anterior. Sirve para convertir un
+   * precio con el dólar del día en que se dio: el domingo 15/11, el precio es el del viernes 13/11 y se
+   * convierte con el dólar del viernes, no con el del domingo.
+   */
+  dateAt(date: string): string {
+    return this.dates[this.indexAt(date)];
+  }
+
+  private indexAt(date: string): number {
     if (this.empty) throw new HttpError(503, 'Todavía no hay datos guardados para convertir');
-    if (date < this.dates[0]) return this.values[0];
+    if (date < this.dates[0]) return 0;
     let lo = 0;
     let hi = this.dates.length - 1;
     while (lo < hi) {
@@ -95,7 +108,7 @@ export class DateSeries {
       if (this.dates[mid] <= date) lo = mid;
       else hi = mid - 1;
     }
-    return this.values[lo];
+    return lo;
   }
 
   latest(): { date: string; rate: number } | null {
@@ -135,9 +148,13 @@ export function assertNoShortSelling(ops: OperationRow[], ticker = ''): void {
             `${ticker ? ticker + ': h' : 'H'}ay una venta el ${op.date.split('-').reverse().join('/')} pero no hay compras anteriores cargadas. Cargá primero la compra.`,
           );
         }
+        // Las cantidades se muestran como se cargaron ese día, no en la escala de hoy: con un ×3 posterior,
+        // vender 5 teniendo 3 se lee "5 … había 3" y no "15 … había 9"
+        const f = op.splitFactor ?? 1;
+        const units = (n: number) => (n / f).toLocaleString('es-AR', { maximumFractionDigits: 4 });
         throw new HttpError(
           409,
-          `${ticker ? ticker + ': e' : 'E'}l ${op.date.split('-').reverse().join('/')} se venderían ${op.quantity} unidades, pero en ese momento había ${qty}.`,
+          `${ticker ? ticker + ': e' : 'E'}l ${op.date.split('-').reverse().join('/')} se venderían ${units(op.quantity)} unidades, pero en ese momento había ${units(qty)}.`,
         );
       }
       qty -= op.quantity;

@@ -253,16 +253,31 @@ export function Insights({ data, history }: { data: Portfolio; history?: History
   }
 
   // Concentración
-  const top = held.reduce((a, c) => (c.weight > a.weight ? c : a));
-  if (top.weight > CONCENTRATION_LIMIT && held.length > 1) {
+  // Todos los que pasan el límite, no solo el más grande: con GOOGL en 25,40% y HUT en 25,37%, nombrar
+  // solo a GOOGL escondía que HUT pesa casi lo mismo
+  const heavy = held.filter((p) => p.weight > CONCENTRATION_LIMIT).sort((a, c) => c.weight - a.weight);
+  if (heavy.length > 0 && held.length > 1) {
+    const share = (p: (typeof held)[number]) => b(pct(p.weight).replace('+', ''));
     items.push({
       tone: 'down',
-      text: (
-        <>
-          {b(top.ticker)} es el {b(pct(top.weight).replace('+', ''))} de tu cartera: si a esa empresa le va mal, te afecta mucho. Diversificar
-          reduce ese riesgo.
-        </>
-      ),
+      text:
+        heavy.length === 1 ? (
+          <>
+            {b(heavy[0].ticker)} es el {share(heavy[0])} de tu cartera: si a esa empresa le va mal, te afecta mucho. Diversificar reduce ese
+            riesgo.
+          </>
+        ) : (
+          <>
+            {heavy.map((p, i) => (
+              <span key={p.ticker}>
+                {i > 0 && (i === heavy.length - 1 ? ' y ' : ', ')}
+                {b(p.ticker)} ({share(p)})
+              </span>
+            ))}{' '}
+            pasan cada uno el {pct(CONCENTRATION_LIMIT, 0).replace('+', '')} de tu cartera: si a alguna de esas empresas le va mal, te afecta
+            mucho. Diversificar reduce ese riesgo.
+          </>
+        ),
     });
   }
 

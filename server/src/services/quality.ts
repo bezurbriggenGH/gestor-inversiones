@@ -17,6 +17,9 @@
 // 5. Saltos confirmados (CEDEARs): un salto grande y sostenido tiene el precio de EE.UU. para saber si fue
 //    una suba real o un cambio de ratio.
 // 6. Es el activo que dice ser (CEDEARs de la tabla): el precio corresponde al ratio.
+// 7. Splits coherentes con las operaciones cargadas: un split que la fuente informa pero que no pasó (y
+//    con el precio parejo, como si ya estuviera ajustado) no salta en el requisito 3. Se nota en las
+//    operaciones anteriores a él: quedan a más de 10 veces del precio de su día (ver splitsMatchOperations).
 import { all, get } from '../db.ts';
 import { confirmSymbolOf } from '../cedears.ts';
 import { buildCedearInfo } from './cedear.ts';
@@ -102,6 +105,36 @@ export function assess(input: {
   return { ok: true };
 }
 
+/** El mismo límite que al cargar una operación (priceProblem en routes.ts): más de 10 veces es un dato roto. */
+const OP_PRICE_JUMP = 10;
+
+/**
+ * ¿Los splits guardados cuadran con las operaciones cargadas antes de ellos?
+ * Al cargarla, una operación tiene que estar a menos de 10 veces del cierre de ese día. Si después la
+ * fuente agrega un split, ese cierre pasa a leerse en otra escala (cierre × splits posteriores). Con un
+ * split real no cambia nada: la fuente también ajusta los precios anteriores. Con uno que no pasó, sí.
+ * Ejemplo: Yahoo informa para AZN un 1/224 el 27/05/2024 y el precio sigue parejo en ~$48.000. Una compra
+ * a $48.000 del 20/05 pasaría a leerse como 10 CEDEARs × 1/224 = 0,045 CEDEARs, y el cierre de ese día,
+ * en su escala, como $48.000 / 224 = $214: la compra queda 224 veces lejos → el split no cuadra.
+ * Devuelve el primer split que no cuadra, o null. `rows` ordenadas por fecha.
+ */
+export function splitsMatchOperations(
+  ops: { date: string; price: number }[],
+  rows: { date: string; close: number }[],
+  splits: { date: string; factor: number }[],
+): string | null {
+  for (const op of ops) {
+    const later = splits.filter((s) => s.date > op.date);
+    // El cierre de ese día o de la última rueda anterior
+    const row = rows.findLast((r) => r.date <= op.date);
+    if (later.length === 0 || !row) continue;
+    const close = row.close * later.reduce((f, s) => f * s.factor, 1);
+    const ratio = op.price / close;
+    if (ratio > OP_PRICE_JUMP || ratio < 1 / OP_PRICE_JUMP) return later[0].date;
+  }
+  return null;
+}
+
 // Los controles miran desde que hay cotización del dólar MEP: antes no se pueden cargar operaciones, así que
 // un dato roto de 2017 no deja afuera a un activo que hoy funciona bien
 function checkFrom(): string {
@@ -142,13 +175,18 @@ function assetData(ticker: string): { quality: Quality; from: string | null } {
   )!;
   const usSeries = `us:${confirmSymbolOf(ticker)}`;
   const usCount = asset.type === 'CEDEAR' ? (get<{ n: number }>('SELECT COUNT(*) AS n FROM index_values WHERE series = ?', usSeries)?.n ?? 0) : 0;
-  const stamp = [info.n, info.last, info.splits, info.nohist, usCount, from].join('|');
+  // Las compras y ventas cargadas (de cualquier usuario), para el requisito 7: si cambian, se vuelve a revisar
+  const opsInfo = get<{ n: number; max: number | null; sum: number | null }>(
+    "SELECT COUNT(*) AS n, MAX(id) AS max, TOTAL(price) + TOTAL(julianday(date)) AS sum FROM operations WHERE ticker = ? AND type IN ('COMPRA', 'VENTA')",
+    ticker,
+  )!;
+  const stamp = [info.n, info.last, info.splits, info.nohist, usCount, from, opsInfo.n, opsInfo.max, opsInfo.sum].join('|');
   const cached = cache.get(ticker);
   if (cached?.stamp === stamp) return cached;
 
   const cedear = asset.type === 'CEDEAR' ? buildCedearInfo(ticker) : null;
   const rows = all<Row>('SELECT date, close, volume FROM prices WHERE ticker = ? ORDER BY date', ticker);
-  const quality = assess({
+  let quality = assess({
     type: asset.type,
     hasHistory: info.nohist === 0,
     rows: rows.filter((r) => r.date >= from),
@@ -156,6 +194,14 @@ function assetData(ticker: string): { quality: Quality; from: string | null } {
     us: asset.type === 'CEDEAR' ? all('SELECT date, value FROM index_values WHERE series = ? ORDER BY date', usSeries) : undefined,
     ratioOff: cedear && 'observedRatio' in cedear && cedear.observedRatio ? cedear.observedRatio / cedear.ratio : null,
   });
+  if (quality.ok && info.splits > 0 && opsInfo.n > 0) {
+    const bad = splitsMatchOperations(
+      all("SELECT date, price FROM operations WHERE ticker = ? AND type IN ('COMPRA', 'VENTA')", ticker),
+      rows,
+      all('SELECT date, factor FROM split_events WHERE ticker = ? ORDER BY date', ticker),
+    );
+    if (bad) quality = { ok: false, code: 'SPLIT_INCOHERENTE', reason: `el split del ${dmy(bad)} no coincide con los precios de las operaciones cargadas antes de esa fecha` };
+  }
   const data = { stamp, quality, from: reliableStart(rows) };
   cache.set(ticker, data);
   return data;

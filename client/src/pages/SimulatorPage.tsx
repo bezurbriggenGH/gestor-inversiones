@@ -143,9 +143,13 @@ function Result({ sim }: { sim: Simulation }) {
         <div className="rounded-lg bg-panel px-4 py-3">
           <p className="text-xs text-muted">Habrías comprado</p>
           <p className="tabular mt-1 font-medium">
-            {num(Math.round(sim.units * 100) / 100)} {sim.type === 'CEDEAR' ? 'CEDEARs' : 'acciones'}
+            {num(sim.bought)} {sim.type === 'CEDEAR' ? (sim.bought === 1 ? 'CEDEAR' : 'CEDEARs') : sim.bought === 1 ? 'acción' : 'acciones'}
           </p>
-          <p className="tabular text-xs text-muted">a {money(sim.startPrice, 'ARS')} cada una</p>
+          <p className="tabular text-xs text-muted">
+            a {money(sim.startPrice, 'ARS')} cada {sim.type === 'CEDEAR' ? 'uno' : 'una'}
+            {sim.leftover >= 0.01 && `; te sobraban ${money(sim.leftover, 'ARS')}, que quedan en pesos`}
+            {Math.abs(sim.units - sim.bought) > 1e-6 && ` (hoy son ${num(Math.round(sim.units * 100) / 100)}, por los splits posteriores)`}
+          </p>
         </div>
         <div className="rounded-lg bg-panel px-4 py-3">
           <p className="text-xs text-muted">El peor momento</p>

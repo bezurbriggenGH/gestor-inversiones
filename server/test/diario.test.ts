@@ -266,5 +266,36 @@ describe('Margen de error de los porcentajes del Diario', () => {
   });
 });
 
+describe('Diario de decisiones: plazos que terminan un fin de semana y lo que todavía tenés', () => {
+  // Compra el viernes 03/01/2025; los 30 días caen el domingo 02/02. El último precio es el del viernes
+  // 31/01 (.100) y el dólar de ese viernes es .000, pero el del domingo figura a .100.
+  run("INSERT INTO users (id, name, email, password_hash) VALUES (8, 'Finde', 'finde@test.com', 'x')");
+  run("INSERT INTO assets (ticker, symbol, name, type) VALUES ('FIN', 'FIN.BA', 'Prueba', 'ACCION'), ('LOS', 'LOS.BA', 'Prueba', 'ACCION'), ('VEN', 'VEN.BA', 'Prueba', 'ACCION')");
+  run("INSERT INTO prices (ticker, date, close) VALUES ('FIN', '2025-01-03', 1000), ('FIN', '2025-01-31', 1100), ('FIN', '2025-02-03', 1430)");
+  run("INSERT INTO prices (ticker, date, close) VALUES ('LOS', '2025-01-03', 1000), ('LOS', '2025-01-31', 800)");
+  run("INSERT INTO prices (ticker, date, close) VALUES ('VEN', '2025-01-03', 1000), ('VEN', '2025-01-31', 1200)");
+  run("INSERT INTO fx_rates (kind, date, sell) VALUES ('bolsa', '2025-01-03', 1000), ('bolsa', '2025-01-31', 1000), ('bolsa', '2025-02-02', 1100), ('bolsa', '2025-02-03', 1300)");
+  for (const t of ['FIN', 'LOS', 'VEN']) {
+    run("INSERT INTO operations (user_id, ticker, type, date, quantity, price) VALUES (8, ?, 'COMPRA', '2025-01-03', 10, 1000)", t);
+  }
+  // VEN se vendió entera: ya no es algo que tengas
+  run("INSERT INTO operations (user_id, ticker, type, date, quantity, price) VALUES (8, 'VEN', 'VENTA', '2025-01-31', 10, 1200)");
+
+  test('el precio del viernes va con el dólar del viernes: 1.100 / 1.000 = +10% (antes daba 0%)', () => {
+    const fin = buildJournal(8, 'USD', 'bolsa', 'FIN').entries[0];
+    const h30 = fin.horizons.find((h) => h.days === 30)!;
+    assert.ok(h30.available && near(h30.change, 0.1));
+  });
+
+  test('lo que todavía tenés, en dólares: FIN gana US$ 1 (hoy 1.430 / 1.300 = US$ 1,10 cada una) y LOS pierde US$ 2 (10 × 0,20)', () => {
+    const { open } = buildJournal(8, 'ARS', 'bolsa').closed;
+    assert.equal(open.count, 2); // VEN no cuenta: ya la vendiste
+    assert.equal(open.wins, 1);
+    assert.equal(open.losses, 1);
+    assert.ok(near(open.gained, 1));
+    assert.ok(near(open.lost, 2));
+  });
+});
+
 // En la app toda operación es de un activo que el usuario agregó a su cartera: acá se agregan todos juntos
 run('INSERT OR IGNORE INTO user_assets (user_id, ticker) SELECT DISTINCT user_id, ticker FROM operations');
