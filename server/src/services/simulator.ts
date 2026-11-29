@@ -6,7 +6,7 @@
 import { all, get } from '../db.ts';
 import type { FxKind } from '../providers/dolar.ts';
 import { HttpError, arDate } from '../util.ts';
-import { DEFAULT_WITHHOLDING, DateSeries, dividendEvents, loadFx, splitFactorAfter, type Currency } from './portfolio.ts';
+import { DEFAULT_WITHHOLDING, DateSeries, dividendEvents, loadFx, type Currency } from './portfolio.ts';
 import { inflationSeries, plazoFijoIndex } from './history.ts';
 
 export const ALTERNATIVES = {
@@ -33,19 +33,7 @@ export function simulate(ticker: string, amount: number, date: string, currency:
   const startIdx = rows.findIndex((r) => r.date >= date);
   const days = rows.slice(startIdx);
   const start = days[0];
-  // Solo se compran unidades enteras, al precio de ese día en la escala de ese momento (los precios guardados
-  // ya están ajustados por los splits posteriores); lo que sobra queda en pesos. Con $50.000 y un CEDEAR a
-  // $65.800 no se compra ninguno: antes decía "0,76 CEDEARs", algo que no se puede hacer.
-  const factor = splitFactorAfter(ticker, start.date);
-  const priceThen = start.close * factor;
-  const bought = Math.floor(amount / priceThen + 1e-9);
-  if (bought === 0) {
-    const fmt = (v: number) => `$${v.toLocaleString('es-AR', { maximumFractionDigits: 2 })}`;
-    const one = asset.type === 'CEDEAR' ? 'un CEDEAR' : 'una acción';
-    throw new HttpError(400, `Con ${fmt(amount)} no alcanzaba para ${one} de ${ticker}: el ${start.date.split('-').reverse().join('/')} valía ${fmt(priceThen)}.`);
-  }
-  const units = bought * factor; // en la escala de hoy, como los precios guardados
-  const leftover = amount - bought * priceThen; // en pesos, sin invertir
+  const units = amount / start.close;
 
   const fx = loadFx(kind);
   if (fx.empty) throw new HttpError(503, 'Todavía no hay cotizaciones del dólar');
@@ -81,7 +69,7 @@ export function simulate(ticker: string, amount: number, date: string, currency:
       cash += toCur(units * d.amount * keep, d.date);
     }
     const values: Record<Alt, number | null> = {
-      activo: units * r.close + leftover,
+      activo: units * r.close,
       dolar: grow(fx, r.date),
       plazofijo: grow(pf, r.date),
       inflacion: grow(inflation, r.date),
@@ -130,10 +118,7 @@ export function simulate(ticker: string, amount: number, date: string, currency:
     amount,
     invested: first.activo!,
     startDate: start.date,
-    startPrice: priceThen,
-    /** Unidades compradas ese día (enteras) y lo que sobró en pesos */
-    bought,
-    leftover,
+    startPrice: start.close,
     units,
     endDate: last.date,
     years,

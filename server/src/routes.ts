@@ -358,27 +358,14 @@ export function priceProblem(ticker: string, type: OpType, date: string, price: 
   return `El precio (${fmt(price)}) está a más de 10 veces del cierre de ese día (${fmt(close)}): revisá que no sobre o falte un cero`;
 }
 
-// La pausa más larga de BYMA entre dos ruedas: Semana Santa de 2024, del 27/03 al 03/04 (7 días corridos)
-const LONGEST_BREAK_DAYS = 7;
-
 /**
- * Compras y ventas solo se hacen en días de rueda. Los dividendos sí pueden acreditarse cualquier día.
- * - Sábado y domingo: BYMA nunca opera.
- * - Feriados: sin una lista, se miran los precios guardados (como previousSession). Un día hábil sin nada
- *   operado, con ruedas a menos de una semana antes y después, fue feriado: el 01/01/2026 nadie operó,
- *   y sí el 30/12/2025 y el 02/01/2026. Si no hay ruedas guardadas cerca (por ejemplo, hoy, antes de que
- *   lleguen los precios del día), no se sabe y se acepta.
+ * Compras y ventas solo se hacen en días hábiles: BYMA no opera sábados ni domingos. Los dividendos sí
+ * pueden acreditarse un fin de semana. (Los feriados no se controlan: la app no tiene la lista.)
  */
-export function noSessionProblem(type: OpType, date: string): string | null {
+export function weekendProblem(type: OpType, date: string): string | null {
   if (type === 'DIVIDENDO') return null;
   const day = new Date(`${date}T12:00:00Z`).getUTCDay();
-  if (day === 0 || day === 6) return 'Esa fecha cae en fin de semana y BYMA no opera: revisá que sea la del día de la operación';
-  const traded = 'FROM prices WHERE (volume IS NULL OR volume > 0)';
-  if (get(`SELECT 1 ${traded} AND date = ? LIMIT 1`, date)) return null;
-  const near = (days: number) => addDays(date, days).toISOString().slice(0, 10);
-  const before = get(`SELECT 1 ${traded} AND date < ?1 AND date >= ?2 LIMIT 1`, date, near(-LONGEST_BREAK_DAYS));
-  const after = get(`SELECT 1 ${traded} AND date > ?1 AND date <= ?2 LIMIT 1`, date, near(LONGEST_BREAK_DAYS));
-  return before && after ? 'Ese día BYMA no operó (feriado): revisá que sea la fecha de la operación' : null;
+  return day === 0 || day === 6 ? 'Esa fecha cae en fin de semana y BYMA no opera: revisá que sea la del día de la operación' : null;
 }
 
 /** Fecha, cantidad, precio y comisiones de una operación, controlados igual al cargarla y al editarla. */
@@ -392,7 +379,7 @@ function readAmounts(type: OpType, b: Record<string, unknown>, ticker: string) {
   const price = plainNumber(b.price);
   const fees = b.fees === '' || b.fees == null ? 0 : plainNumber(b.fees);
   const problem =
-    beforeHistoryProblem(ticker, date) ?? noSessionProblem(type, date) ?? amountsProblem(type, quantity, price, fees) ?? priceProblem(ticker, type, date, price);
+    beforeHistoryProblem(ticker, date) ?? weekendProblem(type, date) ?? amountsProblem(type, quantity, price, fees) ?? priceProblem(ticker, type, date, price);
   if (problem) throw new HttpError(400, problem);
   return { date, quantity, price, fees };
 }
@@ -609,16 +596,6 @@ router.post('/alerts', (req, res) => {
   if (!(price > 0)) throw new HttpError(400, 'El precio debe ser mayor a 0');
   // "Infinity" también es mayor a 0: se guardaba vacío y la alerta se disparaba sola
   if (!Number.isFinite(price) || price > MAX_PRICE) throw new HttpError(400, 'El precio es demasiado grande');
-  // Si ya se cumple, la alerta se dispararía en el acto y no avisaría nada: "avisame si GGAL baja de $4.500"
-  // con GGAL a $4.400 seguramente quería decir otro precio
-  const last = get<{ close: number }>('SELECT close FROM prices WHERE ticker = ? ORDER BY date DESC LIMIT 1', ticker);
-  if (last && (direction === 'ARRIBA' ? last.close >= price : last.close <= price)) {
-    const fmt = (v: number) => `$${v.toLocaleString('es-AR', { maximumFractionDigits: 2 })}`;
-    throw new HttpError(
-      400,
-      `${ticker} ya está en ${fmt(last.close)}, ${direction === 'ARRIBA' ? 'por encima' : 'por debajo'} de ${fmt(price)}: la alerta se cumpliría ahora mismo. Elegí un precio ${direction === 'ARRIBA' ? 'mayor' : 'menor'} al de hoy.`,
-    );
-  }
   const id = Number(run('INSERT INTO alerts (user_id, ticker, direction, price) VALUES (?, ?, ?, ?)', uid, ticker, direction, price).lastInsertRowid);
   checkAlerts(ticker);
   res.status(201).json({ id });
@@ -701,7 +678,7 @@ router.post('/import', async (req, res) => {
     // Las mismas reglas que al cargar a mano (después de pasar a pesos los dividendos en dólares)
     if (!r.ignored && !r.errors.length && r.type && r.quantity != null && r.price != null) {
       const problem =
-        (r.date ? noSessionProblem(r.type, r.date) : null) ??
+        (r.date ? weekendProblem(r.type, r.date) : null) ??
         amountsProblem(r.type, r.quantity, r.price, r.fees) ??
         (r.ticker && r.date ? priceProblem(r.ticker, r.type, r.date, r.price) : null);
       if (problem) r.errors.push(problem.charAt(0).toLowerCase() + problem.slice(1));

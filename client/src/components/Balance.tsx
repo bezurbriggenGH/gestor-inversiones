@@ -239,39 +239,9 @@ export function WinsSummary({ journal }: { journal: Journal }) {
           <p className="tabular text-xs text-muted">{w.losses > 0 ? `${money(w.lost / w.losses, c)} por venta, en promedio` : 'ninguna'}</p>
         </div>
       </div>
-      {w.open.count > 0 && (
-        <p className="text-sm">
-          Lo que todavía tenés no entra en esa cuenta: de tus <span className="tabular">{w.open.count}</span> activos,{' '}
-          {w.open.losses > 0 ? (
-            <>
-              <span className="tabular font-semibold">{w.open.losses}</span> van perdiendo{' '}
-              <span className="tabular text-down">{money(w.open.lost, c)}</span>
-            </>
-          ) : (
-            'ninguno va perdiendo'
-          )}
-          {' y '}
-          {w.open.wins > 0 ? (
-            <>
-              <span className="tabular font-semibold">{w.open.wins}</span> van ganando{' '}
-              <span className="tabular text-up">{money(w.open.gained, c)}</span>
-            </>
-          ) : (
-            'ninguno va ganando'
-          )}
-          .
-          {w.open.losses > w.open.wins && w.winRate != null && w.winRate > 0.5 && (
-            <span className="text-muted">
-              {' '}
-              Ganaste en la mayoría de las ventas, pero la mayoría de lo que conservás va perdiendo: vender lo que gana y quedarse con lo que
-              pierde sube ese porcentaje sin sumar plata.
-            </span>
-          )}
-        </p>
-      )}
       <p className="text-xs text-muted">
         Es otra cosa que los aciertos de arriba: acá no importa qué hizo el precio después, sino si cobraste más de lo que te habían costado
-        esas acciones. Una pérdida recién cuenta en el porcentaje cuando vendés.
+        esas acciones.
       </p>
       <Explain>
         <p>
