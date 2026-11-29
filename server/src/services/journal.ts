@@ -154,9 +154,7 @@ export function buildJournal(userId: number, currency: Currency, kind: FxKind, t
     if (!main || idx.empty) return null;
     const target = addDaysIso(date, main.days);
     if (!idx.covers(date) || target > idx.dates[idx.dates.length - 1]) return null;
-    // Cada valor con el dólar del día en que se dio (un sábado, el índice es el del viernes: va con el dólar del viernes)
-    const usdOn = (s: DateSeries, d: string) => judgeConv(s.at(d), s.dateAt(d));
-    const change = usdOn(idx, target) / usdOn(idx, date) - 1;
+    const change = judgeConv(idx.at(target), target) / judgeConv(idx.at(date), date) - 1;
     // Cuánto mejor (+) o peor (−) anduvo el activo que el mercado
     const relative = (1 + main.change) / (1 + change) - 1;
     // Con menos de 2% de diferencia es un empate (la misma zona neutral que el veredicto): null
@@ -176,11 +174,8 @@ export function buildJournal(userId: number, currency: Currency, kind: FxKind, t
       const horizons = HORIZONS.map((days) => {
         const target = addDaysIso(op.date, days);
         if (s.empty || target > lastDate) return { days, available: false as const };
-        // El precio de ese día (o de la última rueda anterior), con el dólar de esa misma rueda: si los
-        // 30 días caen domingo, el precio del viernes va con el dólar del viernes
-        const day = s.dateAt(target);
-        const price = conv(s.at(day), day);
-        const change = judgeConv(s.at(day), day) / baseUsd - 1;
+        const price = conv(s.at(target), target);
+        const change = judgeConv(s.at(target), target) / baseUsd - 1;
         return { days, available: true as const, price, change, verdict: judge(type, change) };
       });
       // Cambio hasta hoy, para operaciones recientes
@@ -317,27 +312,6 @@ export function buildJournal(userId: number, currency: Currency, kind: FxKind, t
     winRate: wins.length + losses.length > 0 ? wins.length / (wins.length + losses.length) : null,
   };
 
-  // Lo que todavía tenés, medido igual (en dólares, contra tu precio promedio). Sin esto, "ganaste en 69 de
-  // 81 ventas" se lee como una virtud aunque las pérdidas estén en lo que no vendiste: una pérdida recién
-  // entra en ese porcentaje cuando se vende. Vender lo que gana y aguantar lo que pierde (el "efecto
-  // disposición") sube el porcentaje sin ganar más plata.
-  const openResults: number[] = [];
-  for (const [t, list] of opsByTicker) {
-    const last = all<{ date: string; close: number; volume: number | null }>('SELECT date, close, volume FROM prices WHERE ticker = ? ORDER BY date DESC LIMIT 1', t)[0];
-    if (!last) continue;
-    const p = computePosition(list, last, undefined, judgeConv).position;
-    if (p.quantity > 0) openResults.push(p.unrealized);
-  }
-  const openWins = openResults.filter((r) => r > 0);
-  const openLosses = openResults.filter((r) => r < 0);
-  const open = {
-    count: openResults.length,
-    wins: openWins.length,
-    losses: openLosses.length,
-    gained: openWins.reduce((a, r) => a + r, 0),
-    lost: openLosses.reduce((a, r) => a - r, 0),
-  };
-
   // Contra el mercado: en cuántas decisiones ya evaluadas a 90 días elegiste mejor que quedarte en el
   // índice. Las que quedaron a menos de 2% del índice son empates y se informan aparte.
   const withMarket = decisions.filter((e) => e.market && e.verdictDays === MAIN_HORIZON);
@@ -373,7 +347,7 @@ export function buildJournal(userId: number, currency: Currency, kind: FxKind, t
     currency,
     entries,
     vsMarket,
-    closed: { ...closed, open },
+    closed,
     stats: groups,
     // ¿La diferencia entre dos grupos es real (y no de un solo activo), o puede ser casualidad?
     differences: {
