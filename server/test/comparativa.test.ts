@@ -125,3 +125,29 @@ describe('Simulador en dólares: cada dividendo con el dólar del día en que se
     assert.ok(activo.available && Math.abs(activo.value - (10 * 100) / 2000 - 0.093) < 1e-9);
   });
 });
+
+describe('Simulador: solo unidades enteras', () => {
+  // ENT cotiza a $300 el 02/01/2025 y a $600 el 01/07/2025. Un ×2 el 01/04/2025: el cierre guardado del
+  // 02/01 ya viene ajustado ($150), pero ese día una acción costaba $300.
+  run("INSERT INTO assets (ticker, symbol, name, type) VALUES ('ENT', 'ENT.BA', 'Entera', 'ACCION')");
+  for (const [date, close] of [['2025-01-02', 150], ['2025-04-01', 150], ['2025-07-01', 300]] as const) {
+    run("INSERT INTO prices (ticker, date, close) VALUES ('ENT', ?, ?)", date, close);
+  }
+  run("INSERT INTO split_events (ticker, date, factor) VALUES ('ENT', '2025-04-01', 2)");
+
+  test('$1.000 a $300 compran 3 acciones (no 3,33) y sobran $100, que quedan en pesos', () => {
+    const sim = simulate('ENT', 1000, '2025-01-02', 'ARS', 'bolsa');
+    assert.equal(sim.bought, 3);
+    assert.equal(sim.startPrice, 300);
+    assert.ok(Math.abs(sim.leftover - 100) < 1e-9);
+    assert.equal(sim.units, 6); // las 3 de entonces son 6 después del ×2
+    // Hoy: 6 × $300 + $100 = $1.900 (con la fracción imposible daba 6,67 × $300 = $2.000)
+    const activo = sim.results.find((r) => r.key === 'activo')!;
+    assert.ok(activo.available && Math.abs(activo.value - 1900) < 1e-9);
+    assert.equal(sim.invested, 1000);
+  });
+
+  test('si no alcanza para una, lo dice en vez de comprar una fracción', () => {
+    assert.throws(() => simulate('ENT', 200, '2025-01-02', 'ARS', 'bolsa'), /no alcanzaba para una acción de ENT: el 02\/01\/2025 valía \$300/);
+  });
+});

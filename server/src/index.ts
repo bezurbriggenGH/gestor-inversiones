@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { router } from './routes.ts';
 import { syncAll } from './services/sync.ts';
 import { cleanAllHistories } from './services/clean.ts';
+import { dailyBackup } from './services/backup.ts';
 import { run } from './db.ts';
 import { trustProxy } from './util.ts';
 
@@ -39,6 +40,18 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   res.status(status).json({ error: status >= 500 && !err?.status ? 'Error interno del servidor' : err.message });
 });
 
+// Copia del día de la base y las fotos (data/respaldos), antes de las correcciones automáticas de abajo.
+// Si falla, la app arranca igual.
+const backup = () => {
+  try {
+    const dir = dailyBackup();
+    if (dir) console.log(`[respaldo] copia guardada en ${dir}`);
+  } catch (err) {
+    console.error('[respaldo] no se pudo hacer la copia del día:', err);
+  }
+};
+backup();
+
 // Corrige lo que ya estaba guardado (cambios de ratio no informados, dividendos imposibles)
 cleanAllHistories();
 
@@ -52,6 +65,7 @@ app.listen(PORT, HOST, () => {
   // Si estuvo apagado, la primera actualización completa los días que falten.
   const tick = () => {
     run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
+    backup(); // si la app queda prendida de un día para el otro
     syncAll();
   };
   tick();

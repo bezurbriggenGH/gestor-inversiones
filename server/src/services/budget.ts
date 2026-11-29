@@ -4,7 +4,9 @@
 // servicios…). Con eso se responde: ¿mi sueldo sigue a la inflación? ¿qué gasto sube más rápido?
 //
 // Criterios:
-// - Todo en pesos. Los ingresos se suman entre sí (sueldo + otro ingreso fijo) y se comparan como uno.
+// - Todo en pesos. Los ingresos se miran juntos (sueldo + otro ingreso fijo), pero cada mes se compara
+//   solo con los ingresos que también estaban el mes anterior (ver incomeSeries): empezar a cobrar un
+//   ingreso nuevo no es una suba, y dejar de cobrarlo no es una baja.
 // - "Cuánto subió" un concepto: su último monto contra el primero (no se promedian meses).
 // - La inflación del mismo período es la oficial (IPC del INDEC), acumulada mes a mes:
 //   de enero a marzo, con 2% en febrero y 3% en marzo, es 1,02 × 1,03 − 1 = 5,06%.
@@ -103,10 +105,38 @@ export function inflationIndex(from: string, until: string, ipc: Map<string, num
   return out;
 }
 
-/** Todo el análisis: ingresos sumados, cada gasto, la inflación y lo que queda cada mes. */
+/**
+ * Los ingresos juntos, como una serie que se puede comparar mes a mes (un índice encadenado).
+ * Sumarlos sin más mezcla meses con distintos ingresos: con un sueldo de $2.000.000 en junio y $2.300.000
+ * en octubre (+15%), un ingreso extra de $500.000 solo en octubre hacía decir "+40%".
+ * Acá cada mes se compara con el anterior cargado usando solo los ingresos que están en los dos meses:
+ * junio → octubre da 2.300.000 / 2.000.000 = +15%, haya o no extra en octubre. Si los dos meses tienen
+ * sueldo y extra, cuenta la suma: (2.300.000 + 500.000) / (2.000.000 + 500.000) = +12%.
+ * El primer mes vale lo que se cobró; cada mes siguiente, lo que valía el anterior × esa suba.
+ * Si dos meses seguidos no comparten ningún ingreso, la suba no se puede medir y la serie termina ahí.
+ */
+export function incomeSeries(series: Map<string, number>[]): Map<string, number> {
+  const months = [...new Set(series.flatMap((s) => [...s.keys()]))].sort();
+  const out = new Map<string, number>();
+  if (months.length === 0) return out;
+  const sum = (m: string, of: Map<string, number>[]) => of.reduce((t, s) => t + (s.get(m) ?? 0), 0);
+  let value = sum(months[0], series);
+  out.set(months[0], value);
+  for (let i = 1; i < months.length; i++) {
+    const [prev, m] = [months[i - 1], months[i]];
+    const both = series.filter((s) => s.has(prev) && s.has(m));
+    if (both.length === 0) break;
+    value *= sum(m, both) / sum(prev, both);
+    out.set(m, value);
+  }
+  return out;
+}
+
+/** Todo el análisis: los ingresos (ver incomeSeries), cada gasto, la inflación y lo que queda cada mes. */
 export function analyzeBudget(items: BudgetItem[], amounts: BudgetAmount[], ipc: Map<string, number>) {
   const kindOf = new Map(items.map((i) => [i.id, i.kind]));
   const byItem = new Map<number, Map<string, number>>(items.map((i) => [i.id, new Map()]));
+  // Lo que entra y lo que sale cada mes, en plata (para "te queda")
   const income = new Map<string, number>();
   const expenses = new Map<string, number>();
   for (const a of amounts) {
@@ -117,6 +147,8 @@ export function analyzeBudget(items: BudgetItem[], amounts: BudgetAmount[], ipc:
     total.set(a.month, (total.get(a.month) ?? 0) + a.amount);
   }
 
+  const incomeGrowth = incomeSeries(items.filter((i) => i.kind === 'INGRESO').map((i) => byItem.get(i.id)!));
+
   const months = [...new Set(amounts.map((a) => a.month))].sort();
   const firstIncome = [...income.keys()].sort()[0];
   const lastMonth = months[months.length - 1];
@@ -124,7 +156,7 @@ export function analyzeBudget(items: BudgetItem[], amounts: BudgetAmount[], ipc:
   return {
     /** Lo que queda cada mes: ingresos − gastos (solo meses con los dos cargados) */
     leftover: months.filter((m) => income.has(m) && expenses.has(m)).map((m) => ({ month: m, amount: income.get(m)! - expenses.get(m)! })),
-    income: { index: toIndex(income), comparison: compareToInflation(income, ipc) },
+    income: { index: toIndex(incomeGrowth), comparison: compareToInflation(incomeGrowth, ipc) },
     expenses: items
       .filter((i) => i.kind === 'GASTO')
       .map((i) => ({ id: i.id, name: i.name, index: toIndex(byItem.get(i.id)!), comparison: compareToInflation(byItem.get(i.id)!, ipc) })),

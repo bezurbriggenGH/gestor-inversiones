@@ -328,7 +328,17 @@ export interface Journal {
    * Ventas con ganancia: en cuántas ganaste plata y cuánto (las del mismo activo y día cuentan como una).
    * Siempre en dólares (en pesos solo si no hay datos del dólar), como el veredicto; `currency` dice en cuál.
    */
-  closed: { currency: Currency; count: number; wins: number; losses: number; gained: number; lost: number; winRate: number | null };
+  closed: {
+    currency: Currency;
+    count: number;
+    wins: number;
+    losses: number;
+    gained: number;
+    lost: number;
+    winRate: number | null;
+    /** Lo que todavía tenés, medido igual: cuántos activos van ganando o perdiendo y cuánto */
+    open: { count: number; wins: number; losses: number; gained: number; lost: number };
+  };
   /** ¿La diferencia de aciertos entre los dos grupos es real (true) o puede ser casualidad (false)? */
   differences: Record<'buysSells' | 'accionesCedears' | 'note', boolean>;
 }
@@ -413,6 +423,9 @@ export interface Simulation {
   startDate: string;
   startPrice: number;
   units: number;
+  /** Unidades enteras compradas ese día (en la escala de ese momento) y lo que sobró sin invertir, en pesos */
+  bought: number;
+  leftover: number;
   endDate: string;
   years: number;
   dividendsCash: number;

@@ -4,7 +4,7 @@ import './helpers.ts';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { near } from './helpers.ts';
-import { analyzeBudget, compareToInflation, inflationIndex, isMonth, nextMonth, prevMonth, toIndex } from '../src/services/budget.ts';
+import { analyzeBudget, compareToInflation, incomeSeries, inflationIndex, isMonth, nextMonth, prevMonth, toIndex } from '../src/services/budget.ts';
 
 const montos = (pares: [string, number][]) => new Map(pares);
 // Inflación inventada: 2% en febrero, 3% en marzo, 5% en abril (publicada hasta abril)
@@ -151,5 +151,69 @@ describe('Análisis completo', () => {
   test('la inflación arranca el primer mes con ingresos', () => {
     assert.equal(a.inflation[0].month, '2026-01');
     assert.equal(a.lastInflationMonth, '2026-04');
+  });
+});
+
+describe('Ingresos que no están todos los meses', () => {
+  // El caso de la auditoría: sueldo de $2.000.000 en junio y $2.300.000 en octubre (+15%), y un extra de
+  // $500.000 solo en septiembre y octubre. Antes se sumaban y daba +40%.
+  const items = [
+    { id: 1, name: 'Sueldo', kind: 'INGRESO' as const },
+    { id: 2, name: 'Freelance', kind: 'INGRESO' as const },
+  ];
+  const sueldo = [
+    ['2026-06', 2_000_000],
+    ['2026-07', 2_000_000],
+    ['2026-08', 2_000_000],
+    ['2026-09', 2_300_000],
+    ['2026-10', 2_300_000],
+    ['2026-11', 2_300_000],
+  ] as const;
+  const amounts = [
+    ...sueldo.map(([month, amount]) => ({ item_id: 1, month, amount })),
+    { item_id: 2, month: '2026-09', amount: 500_000 },
+    { item_id: 2, month: '2026-10', amount: 500_000 },
+  ];
+  const ipcAnio = montos([
+    ['2026-07', 2],
+    ['2026-08', 2],
+    ['2026-09', 2],
+    ['2026-10', 2],
+  ]);
+  const a = analyzeBudget(items, amounts, ipcAnio);
+
+  test('un ingreso que empieza o termina no cuenta como suba ni como baja: junio → octubre +15%', () => {
+    assert.equal(a.income.comparison!.to, '2026-10');
+    assert.ok(near(a.income.comparison!.change, 0.15));
+    // Inflación jul–oct: 1,02⁴ − 1 = 8,24%; poder de compra 1,15 / 1,0824 − 1 = +6,24%
+    assert.ok(near(a.income.comparison!.real, 1.15 / 1.02 ** 4 - 1));
+  });
+
+  test('el gráfico no cae en noviembre cuando deja de estar el extra: queda en 115', () => {
+    const nov = a.income.index.find((p) => p.month === '2026-11')!;
+    assert.ok(near(nov.value, 115));
+  });
+
+  test('si los dos meses tienen los dos ingresos, cuenta la suma: (2.800.000 / 2.500.000) − 1 = +12%', () => {
+    const s = incomeSeries([
+      montos([
+        ['2026-01', 2_000_000],
+        ['2026-02', 2_300_000],
+      ]),
+      montos([
+        ['2026-01', 500_000],
+        ['2026-02', 500_000],
+      ]),
+    ]);
+    assert.ok(near(s.get('2026-02')! / s.get('2026-01')!, 1.12));
+  });
+
+  test('si dos meses seguidos no comparten ningún ingreso, la serie termina ahí', () => {
+    const s = incomeSeries([montos([['2026-01', 100]]), montos([['2026-02', 300]])]);
+    assert.deepEqual([...s.keys()], ['2026-01']);
+  });
+
+  test('lo que queda sigue siendo la plata de cada mes: en octubre 2.300.000 + 500.000', () => {
+    assert.equal(analyzeBudget([...items, { id: 3, name: 'Alquiler', kind: 'GASTO' }], [...amounts, { item_id: 3, month: '2026-10', amount: 800_000 }], ipcAnio).leftover[0].amount, 2_000_000);
   });
 });

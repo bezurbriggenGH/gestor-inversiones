@@ -2,7 +2,7 @@
 import './helpers.ts';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assess, reliableStart } from '../src/services/quality.ts';
+import { assess, reliableStart, splitsMatchOperations } from '../src/services/quality.ts';
 
 /** Precios diarios desde el 1/1/2024: una lista de cierres (volumen 1.000, salvo que se indique). */
 const series = (closes: number[], volume: number | null = 1000) =>
@@ -93,5 +93,28 @@ describe('Desde qué fecha sirven los precios de un activo', () => {
 
   test('sin precios: no hay fecha', () => {
     assert.equal(reliableStart([]), null);
+  });
+});
+
+describe('Requisito 7: splits que cuadran con las operaciones cargadas', () => {
+  // Un ×2 real el 01/04: la fuente ajusta lo anterior, el cierre guardado del 03/03 es $50 (ese día valía $100)
+  const real = [
+    { date: '2025-03-03', close: 50 },
+    { date: '2025-04-01', close: 52 },
+  ];
+  test('con un split real, una compra a $100 del 03/03 cuadra: $50 × 2 = $100', () => {
+    assert.equal(splitsMatchOperations([{ date: '2025-03-03', price: 100 }], real, [{ date: '2025-04-01', factor: 2 }]), null);
+  });
+
+  test('el caso AZN: un 1/224 con el precio parejo deja una compra a $48.000 a 224 veces de su cierre ($48.000 / 224 = $214)', () => {
+    const parejo = [
+      { date: '2024-05-20', close: 48_048 },
+      { date: '2024-05-27', close: 47_996.5 },
+    ];
+    assert.equal(splitsMatchOperations([{ date: '2024-05-20', price: 48_000 }], parejo, [{ date: '2024-05-27', factor: 1 / 224 }]), '2024-05-27');
+  });
+
+  test('las operaciones posteriores al split no se miran (ya están en la escala de hoy)', () => {
+    assert.equal(splitsMatchOperations([{ date: '2025-04-01', price: 52 }], real, [{ date: '2025-04-01', factor: 1 / 224 }]), null);
   });
 });

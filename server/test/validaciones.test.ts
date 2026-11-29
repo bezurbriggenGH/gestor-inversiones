@@ -9,7 +9,7 @@ import type { Server } from 'node:http';
 import { run } from '../src/db.ts';
 import { router } from '../src/routes.ts';
 import { isRealDate } from '../src/util.ts';
-import { maxHoldingBetween } from '../src/services/portfolio.ts';
+import { assertNoShortSelling, maxHoldingBetween } from '../src/services/portfolio.ts';
 import { op } from './helpers.ts';
 
 // ---------- Un servidor de prueba con un usuario y un activo ----------
@@ -260,6 +260,14 @@ describe('Alertas', () => {
   test('una alerta normal se guarda', async () => {
     assert.equal((await call('POST', '/alerts', { ticker: 'AAA', direction: 'ABAJO', price: 50 })).status, 201);
   });
+
+  test('una alerta que ya se cumple se rechaza: AAA está en $100 y "avisame si baja de $120" se dispararía en el acto', async () => {
+    const abajo = await call('POST', '/alerts', { ticker: 'AAA', direction: 'ABAJO', price: 120 });
+    assert.equal(abajo.status, 400);
+    assert.match(abajo.error!, /ya está en \$100, por debajo de \$120/);
+    assert.equal((await call('POST', '/alerts', { ticker: 'AAA', direction: 'ARRIBA', price: 80 })).status, 400);
+    assert.equal((await call('POST', '/alerts', { ticker: 'AAA', direction: 'ARRIBA', price: 130 })).status, 201);
+  });
 });
 
 describe('Importar un ticker que la app no conoce', () => {
@@ -445,7 +453,43 @@ describe('Días sin rueda', () => {
     assert.notEqual(r.status, 400, r.error ?? '');
   });
 
+  test('un feriado se reconoce por los precios guardados: el 01/01/2026 nadie operó', async () => {
+    // Ruedas el martes 30/12/2025 y el viernes 02/01/2026; el 31/12 y el 01/01 no hubo rueda
+    run("INSERT INTO prices (ticker, date, close, volume) VALUES ('AAA', '2025-12-30', 100, 500), ('AAA', '2026-01-02', 100, 800)");
+    // Un día en que Yahoo publica una fila sin nada operado tampoco es rueda (09 y 10/11/2026)
+    run("INSERT INTO prices (ticker, date, close, volume) VALUES ('AAA', '2025-12-31', 100, 0)");
+    try {
+      for (const date of ['2025-12-31', '2026-01-01']) {
+        const r = await add({ date });
+        assert.equal(r.status, 400, date);
+        assert.match(r.error!, /feriado/);
+      }
+      assert.equal((await add({ date: '2026-01-02' })).status, 201); // el día con rueda sí
+      const div = await add({ type: 'DIVIDENDO', date: '2026-01-01', quantity: 1, price: 2 }); // un cobro, cualquier día
+      assert.notEqual(div.status, 400, div.error ?? '');
+    } finally {
+      run("DELETE FROM operations WHERE date >= '2025-12-30'");
+      run("DELETE FROM prices WHERE date >= '2025-12-30'");
+    }
+  });
+
+  test('sin ruedas guardadas cerca no se sabe si fue feriado, y se acepta', async () => {
+    // AAA solo tiene precios del 02/01/2024 y del 02/01/2025: el 03/03/2025 no se puede juzgar
+    const r = await add({ date: '2025-03-03', quantity: 1 });
+    assert.equal(r.status, 201);
+    run('DELETE FROM operations WHERE id = ?', r.body.id);
+  });
+
   test('una alerta con precio "1e5" se rechaza, igual que en las operaciones', async () => {
     assert.equal((await call('POST', '/alerts', { ticker: 'AAA', direction: 'ABAJO', price: '1e5' })).status, 400);
+  });
+});
+
+describe('Venta sin respaldo después de un split', () => {
+  test('el aviso usa las cantidades de ese día: vender 5 teniendo 3 (antes de un ×3) dice "5 … había 3"', () => {
+    // Ya ajustadas a la escala de hoy (×3): la compra de 3 vale 9 y la venta de 5 vale 15
+    const compra = { ...op('COMPRA', '2025-09-01', 9, 10), splitFactor: 3 };
+    const venta = { ...op('VENTA', '2025-09-23', 15, 12), splitFactor: 3 };
+    assert.throws(() => assertNoShortSelling([compra, venta], 'SPY'), /se venderían 5 unidades, pero en ese momento había 3\./);
   });
 });
