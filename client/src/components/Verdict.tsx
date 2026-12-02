@@ -57,9 +57,11 @@ export function marketText({ type, market: m, days }: MarketInfo): string | null
       ? m.beat
         ? `tu compra le ganó al mercado por ${diff}`
         : `tu compra anduvo ${diff} peor que el mercado`
-      : m.beat
-        ? `lo que vendiste anduvo ${diff} peor que el mercado: salir no te costó`
-        : `lo que vendiste le ganó al mercado por ${diff}: te convenía quedártelo`;
+      : // Se dice contra qué se compara: "salir no te costó" se leía mal cuando el precio subió (te costó, solo que
+        // el mercado subió más), y "te convenía quedártelo" cuando el precio bajó (quedártelo te hacía perder)
+        m.beat
+        ? `lo que vendiste anduvo ${diff} peor que el mercado (contra el mercado, la venta salió bien)`
+        : `lo que vendiste anduvo ${diff} mejor que el mercado (contra el mercado, la venta salió mal)`;
   return `${start}: ${how}.`;
 }
 

@@ -299,7 +299,7 @@ export function journalPatterns(journal: Pick<Journal, 'stats' | 'differences'>)
   );
   if (stats.withNote.judged < MIN && stats.withoutNote.judged >= MIN) {
     out.push(
-      `Justificaste muy pocas decisiones (${stats.withNote.judged} ya evaluadas) para saber si escribir por qué operás te ayuda. ` +
+      `Justificaste muy pocas decisiones (${stats.withNote.judged} ya ${stats.withNote.judged === 1 ? 'evaluada' : 'evaluadas'}) para saber si escribir por qué operás te ayuda. ` +
         `Con al menos ${MIN} se puede empezar a comparar.`,
     );
   }

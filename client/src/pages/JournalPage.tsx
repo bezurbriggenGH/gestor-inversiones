@@ -25,7 +25,7 @@ function StatCard({ label, stats, sub }: { label: string; stats: JournalStats; s
         {stats.judged === 0
           ? 'sin decisiones evaluadas'
           : few
-            ? `solo ${stats.judged} evaluadas: muy pocas para un porcentaje`
+            ? `solo ${stats.judged} ${stats.judged === 1 ? 'evaluada' : 'evaluadas'}: muy pocas para un porcentaje`
             : `${stats.hits} aciertos de ${stats.judged}${stats.margin != null ? ` · ± ${points(stats.margin)}` : ''}`}
         {sub ? ` · ${sub}` : ''}
       </p>
@@ -76,7 +76,13 @@ export function JournalPage() {
             </p>
             <p className="text-sm">
               En <span className="tabular font-medium">{m.beat} de {m.compared}</span> decisiones elegiste mejor que el mercado en el mismo plazo.
-              {m.even > 0 && <span className="text-muted"> Otras {m.even} quedaron a menos de 2% del mercado: empates, no cuentan.</span>}
+              {m.even > 0 && (
+                <span className="text-muted">
+                  {m.even === 1
+                    ? ' Otra quedó a menos de 2% del mercado: es un empate, no cuenta.'
+                    : ` Otras ${m.even} quedaron a menos de 2% del mercado: empates, no cuentan.`}
+                </span>
+              )}
               {/* Con esta cantidad de decisiones, el porcentaje puede moverse por suerte: se dice cuánto */}
               {m.margin != null && (
                 <span className="text-muted">

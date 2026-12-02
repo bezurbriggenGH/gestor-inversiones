@@ -733,7 +733,13 @@ export function buildAssetDetail(userId: number, ticker: string, currency: Curre
   // En dólares, solo desde que hay cotización de ese dólar: antes se usaría la primera que hay, de años
   // después. GGAL del 10/01/2017 ($48,80) figuraba a US$ 1,32 con el MEP de octubre de 2018 ($36,97), cuando
   // con el dólar de ese día ($16) valía US$ 3,05: el gráfico mostraba una suba donde hubo una caída.
+  // Solo los precios que sirven (ver reliableFrom en quality.ts), los mismos que usan los cálculos. Un tramo de
+  // precio congelado se mostraba como si fuera real: Disney, dos años y medio a $10.416, y el rango del año, la suba
+  // a 1 año o la peor caída salían de ese precio. Lo anterior a una operación nunca se corta: las operaciones no
+  // pueden ser anteriores a los precios confiables, salvo en un activo que la app ya no sigue (ese sí se corta).
+  const reliable = reliableFrom(ticker);
   const series = all<PriceRow>('SELECT date, open, high, low, close, volume FROM prices WHERE ticker = ? ORDER BY date', ticker)
+    .filter((p) => !reliable || p.date >= reliable)
     .filter((p) => currency === 'ARS' || fx.covers(p.date))
     .map((p) => {
       // Si Yahoo no trae apertura/máximo/mínimo, la vela se dibuja plana en el cierre
