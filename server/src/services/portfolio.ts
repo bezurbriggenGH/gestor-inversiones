@@ -98,6 +98,20 @@ export class DateSeries {
     return this.values[lo];
   }
 
+  /** La fecha del dato que usa `at(date)`: la del último dato de ese día o anterior (antes del primero, el primero). */
+  dateAt(date: string): string {
+    if (this.empty) throw new HttpError(503, 'Todavía no hay datos guardados para convertir');
+    if (date < this.dates[0]) return this.dates[0];
+    let lo = 0;
+    let hi = this.dates.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (this.dates[mid] <= date) lo = mid;
+      else hi = mid - 1;
+    }
+    return this.dates[lo];
+  }
+
   latest(): { date: string; rate: number } | null {
     if (this.empty) return null;
     const i = this.dates.length - 1;
@@ -135,9 +149,13 @@ export function assertNoShortSelling(ops: OperationRow[], ticker = ''): void {
             `${ticker ? ticker + ': h' : 'H'}ay una venta el ${op.date.split('-').reverse().join('/')} pero no hay compras anteriores cargadas. Cargá primero la compra.`,
           );
         }
+        // Las cantidades se muestran en la escala de esa fecha, como las cargaste: las operaciones vienen
+        // ajustadas por los splits posteriores, y vender 40 YPFD teniendo 15 (antes del ×10) decía "400… había 150"
+        const f = op.splitFactor ?? 1;
+        const asLoaded = (n: number) => Math.round((n / f) * 1e6) / 1e6;
         throw new HttpError(
           409,
-          `${ticker ? ticker + ': e' : 'E'}l ${op.date.split('-').reverse().join('/')} se venderían ${op.quantity} unidades, pero en ese momento había ${qty}.`,
+          `${ticker ? ticker + ': e' : 'E'}l ${op.date.split('-').reverse().join('/')} se venderían ${asLoaded(op.quantity)} unidades, pero en ese momento había ${asLoaded(qty)}.`,
         );
       }
       qty -= op.quantity;

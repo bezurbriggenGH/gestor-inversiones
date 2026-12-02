@@ -34,6 +34,11 @@ export const pct = (v: number, decimals: 0 | 1 | 2 = 2) => pctFmt[decimals].form
 /** Peso o participación (sin signo, 1 decimal): "24,1%". */
 export const share = (v: number) => pctFmt[1].format(v).replace('+', '');
 
+/** Con menos casos que esto, un porcentaje dice muy poco: no se muestra (el mismo mínimo que usa el servidor). */
+export const MIN_CASES = 10;
+/** "44,7%" de `hits` sobre `n`, o null si son muy pocos casos para un porcentaje. */
+export const shareOf = (hits: number, n: number): string | null => (n >= MIN_CASES ? share(hits / n) : null);
+
 const numFmt = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 4 });
 export const num = (v: number) => numFmt.format(v);
 

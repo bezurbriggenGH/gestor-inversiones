@@ -153,3 +153,72 @@ describe('Análisis completo', () => {
     assert.equal(a.lastInflationMonth, '2026-04');
   });
 });
+
+describe('Ingresos que no están en todos los meses', () => {
+  // Inflación de febrero a abril: 1,02 × 1,03 × 1,05 − 1 = 10,31%
+  const items = [
+    { id: 1, name: 'Sueldo', kind: 'INGRESO' as const },
+    { id: 2, name: 'Extra', kind: 'INGRESO' as const },
+  ];
+  const sueldo = [
+    { item_id: 1, month: '2026-01', amount: 2_000_000 },
+    { item_id: 1, month: '2026-02', amount: 2_000_000 },
+    { item_id: 1, month: '2026-03', amount: 2_300_000 },
+    { item_id: 1, month: '2026-04', amount: 2_300_000 },
+  ];
+
+  test('un ingreso nuevo no es una suba: sueldo 2.000.000 → 2.300.000 y un extra de 500.000 desde marzo → +15%, no +40%', () => {
+    const extra = [
+      { item_id: 2, month: '2026-03', amount: 500_000 },
+      { item_id: 2, month: '2026-04', amount: 500_000 },
+    ];
+    const a = analyzeBudget(items, [...sueldo, ...extra], ipc);
+    assert.ok(near(a.income.comparison!.change, 0.15));
+    assert.equal(a.income.comparison!.to, '2026-04');
+    assert.equal(a.income.leftOut, true);
+    // El gráfico tampoco salta: 100, 100, 115, 115
+    assert.deepEqual(a.income.index.map((p) => Math.round(p.value * 100) / 100), [100, 100, 115, 115]);
+  });
+
+  test('un ingreso que estaba y se termina tampoco es una baja: el gráfico no cae cuando deja de estar', () => {
+    // El extra estuvo en enero y febrero; el sueldo subió 15% en marzo
+    const extra = [
+      { item_id: 2, month: '2026-01', amount: 500_000 },
+      { item_id: 2, month: '2026-02', amount: 500_000 },
+    ];
+    const a = analyzeBudget(items, [...sueldo, ...extra], ipc);
+    assert.ok(near(a.income.comparison!.change, 0.15)); // abril contra enero, solo el sueldo
+    assert.deepEqual(a.income.index.map((p) => Math.round(p.value * 100) / 100), [100, 100, 115, 115]);
+  });
+
+  test('el caso de la otra auditoría: sueldo +20% en mayo con un ingreso fijo que no cambia en el medio → +20%, no +16,7%', () => {
+    const a = analyzeBudget(
+      items,
+      [
+        { item_id: 1, month: '2026-01', amount: 1_500_000 },
+        { item_id: 1, month: '2026-02', amount: 1_500_000 },
+        { item_id: 2, month: '2026-02', amount: 300_000 },
+        { item_id: 1, month: '2026-03', amount: 1_800_000 },
+        { item_id: 2, month: '2026-03', amount: 300_000 },
+        { item_id: 1, month: '2026-04', amount: 1_800_000 },
+      ],
+      ipc,
+    );
+    assert.ok(near(a.income.comparison!.change, 0.2));
+  });
+
+  test('si los dos ingresos están en los dos meses, se suman como siempre y no se aclara nada', () => {
+    const a = analyzeBudget(
+      items,
+      [
+        { item_id: 1, month: '2026-01', amount: 900_000 },
+        { item_id: 2, month: '2026-01', amount: 100_000 },
+        { item_id: 1, month: '2026-04', amount: 1_000_000 },
+        { item_id: 2, month: '2026-04', amount: 100_000 },
+      ],
+      ipc,
+    );
+    assert.ok(near(a.income.comparison!.change, 0.1));
+    assert.equal(a.income.leftOut, false);
+  });
+});

@@ -154,7 +154,9 @@ export function buildJournal(userId: number, currency: Currency, kind: FxKind, t
     if (!main || idx.empty) return null;
     const target = addDaysIso(date, main.days);
     if (!idx.covers(date) || target > idx.dates[idx.dates.length - 1]) return null;
-    const change = judgeConv(idx.at(target), target) / judgeConv(idx.at(date), date) - 1;
+    // Cada valor del índice con el dólar de su mismo día (ver los plazos de cada decisión, más abajo)
+    const [from, to] = [idx.dateAt(date), idx.dateAt(target)];
+    const change = judgeConv(idx.at(to), to) / judgeConv(idx.at(from), from) - 1;
     // Cuánto mejor (+) o peor (−) anduvo el activo que el mercado
     const relative = (1 + main.change) / (1 + change) - 1;
     // Con menos de 2% de diferencia es un empate (la misma zona neutral que el veredicto): null
@@ -174,8 +176,12 @@ export function buildJournal(userId: number, currency: Currency, kind: FxKind, t
       const horizons = HORIZONS.map((days) => {
         const target = addDaysIso(op.date, days);
         if (s.empty || target > lastDate) return { days, available: false as const };
-        const price = conv(s.at(target), target);
-        const change = judgeConv(s.at(target), target) / baseUsd - 1;
+        // El precio de ese día o, si cae en fin de semana o feriado, el del último día con rueda; y el dólar del
+        // MISMO día que el precio. Antes se usaba el dólar del día del plazo: un plazo que caía domingo mezclaba
+        // el cierre del viernes con el dólar del domingo (la compra de HUT del 16/10: −17,52% en vez de −17,15%).
+        const day = s.dateAt(target);
+        const price = conv(s.at(day), day);
+        const change = judgeConv(s.at(day), day) / baseUsd - 1;
         return { days, available: true as const, price, change, verdict: judge(type, change) };
       });
       // Cambio hasta hoy, para operaciones recientes

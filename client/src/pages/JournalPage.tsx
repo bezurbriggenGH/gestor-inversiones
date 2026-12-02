@@ -3,13 +3,13 @@ import { Link } from 'react-router';
 import type { JournalStats, Verdict } from '../api';
 import { useJournal } from '../hooks';
 import { useSettings } from '../settings';
-import { date, money, num, pct } from '../format';
+import { MIN_CASES, date, money, num, pct, shareOf } from '../format';
 import { Button, ErrorBox, Explain, Loading } from '../components/ui';
 import { HorizonList, VerdictBadge, explainVerdict, MarketLine } from '../components/Verdict';
 import { Patterns, WinsSummary, soldWithinText } from '../components/Balance';
 
 // Con menos decisiones evaluadas, un porcentaje dice muy poco (3 de 4 no prueba nada): no se muestra
-const MIN_JUDGED = 10;
+const MIN_JUDGED = MIN_CASES;
 const PAGE = 20;
 
 /** Un margen de error en puntos: 0,066 → "6,6 puntos" */
@@ -71,7 +71,9 @@ export function JournalPage() {
         <h2 className="text-sm text-muted">Contra el mercado</h2>
         {m.compared > 0 ? (
           <>
-            <p className="tabular mt-1 text-3xl font-semibold">{pct(m.beat / m.compared).replace('+', '')}</p>
+            <p className="tabular mt-1 text-3xl font-semibold">
+              {m.compared >= MIN_JUDGED ? pct(m.beat / m.compared).replace('+', '') : `${m.beat} de ${m.compared}`}
+            </p>
             <p className="text-sm">
               En <span className="tabular font-medium">{m.beat} de {m.compared}</span> decisiones elegiste mejor que el mercado en el mismo plazo.
               {m.even > 0 && <span className="text-muted"> Otras {m.even} quedaron a menos de 2% del mercado: empates, no cuentan.</span>}
@@ -87,9 +89,10 @@ export function JournalPage() {
             </p>
             {/* Compras y ventas por separado: no se miden con la misma vara (ver la explicación de abajo) */}
             <p className="tabular mt-1 text-sm text-muted">
+              {/* Con menos de 10 de un lado, solo la cantidad: un porcentaje de 4 de 5 diría más de lo que sabe */}
               Compras: {m.buys.beat} de {m.buys.compared}
-              {m.buys.compared > 0 && ` (${pct(m.buys.beat / m.buys.compared, 0).replace('+', '')})`} · Ventas: {m.sells.beat} de {m.sells.compared}
-              {m.sells.compared > 0 && ` (${pct(m.sells.beat / m.sells.compared, 0).replace('+', '')})`}
+              {shareOf(m.buys.beat, m.buys.compared) && ` (${shareOf(m.buys.beat, m.buys.compared)})`} · Ventas: {m.sells.beat} de {m.sells.compared}
+              {shareOf(m.sells.beat, m.sells.compared) && ` (${shareOf(m.sells.beat, m.sells.compared)})`}
             </p>
           </>
         ) : (

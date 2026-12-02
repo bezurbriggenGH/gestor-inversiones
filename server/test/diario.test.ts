@@ -268,3 +268,24 @@ describe('Margen de error de los porcentajes del Diario', () => {
 
 // En la app toda operación es de un activo que el usuario agregó a su cartera: acá se agregan todos juntos
 run('INSERT OR IGNORE INTO user_assets (user_id, ticker) SELECT DISTINCT user_id, ticker FROM operations');
+
+describe('Diario: si el plazo cae en fin de semana, el precio y el dólar son del mismo día', () => {
+  // Compra el viernes 01/08/2025 a $100 (dólar $1.000). A 30 días es el domingo 31/08: el último precio es el del
+  // viernes 29/08 ($110, con el dólar a $1.000), y el domingo figura un dólar de $1.100.
+  run("INSERT INTO users (id, name, email, password_hash) VALUES (8, 'Finde', 'finde@test.com', 'x')");
+  run("INSERT INTO assets (ticker, symbol, name, type) VALUES ('FIN', 'FIN.BA', 'Prueba', 'ACCION')");
+  run("INSERT INTO user_assets (user_id, ticker) VALUES (8, 'FIN')");
+  // Y un precio posterior (lunes 01/09): sin él, el plazo del domingo todavía no se puede evaluar
+  run("INSERT INTO prices (ticker, date, close) VALUES ('FIN', '2025-08-01', 100), ('FIN', '2025-08-29', 110), ('FIN', '2025-09-01', 120)");
+  for (const [date, usd] of [['2025-08-01', 1000], ['2025-08-29', 1000], ['2025-08-31', 1100]] as const) {
+    run("INSERT OR IGNORE INTO fx_rates (kind, date, sell) VALUES ('bolsa', ?, ?)", date, usd);
+  }
+  run("INSERT INTO operations (user_id, ticker, type, date, quantity, price) VALUES (8, 'FIN', 'COMPRA', '2025-08-01', 10, 100)");
+
+  test('a 30 días: US$ 0,11 contra US$ 0,10 = +10% (no 0%, que salía de dividir el precio del viernes por el dólar del domingo)', () => {
+    const [entry] = buildJournal(8, 'USD', 'bolsa').entries;
+    const h30 = entry.horizons.find((h) => h.days === 30)!;
+    assert.ok(h30.available && near(h30.change, 0.1));
+    assert.equal(entry.verdict, 'ACIERTO');
+  });
+});

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { Costs, Currency, HoldComparison, Journal, JournalStats } from '../api';
 import { useCosts, useHold } from '../hooks';
-import { date, money, num, pct, todayIso, tone } from '../format';
+import { date, money, num, pct, todayIso, tone, MIN_CASES, shareOf } from '../format';
 import { ErrorBox, Explain, Loading } from './ui';
 
 const share = (v: number) => pct(v).replace('+', '');
@@ -225,7 +225,7 @@ export function WinsSummary({ journal }: { journal: Journal }) {
       <h2 className="font-medium">Ventas con ganancia</h2>
       <p className="text-lg">
         Ganaste plata en <span className="tabular font-semibold">{w.wins}</span> de tus <span className="tabular font-semibold">{w.wins + w.losses}</span>{' '}
-        ventas{w.winRate != null && <span className="tabular text-muted"> ({share(w.winRate)})</span>}.
+        ventas{shareOf(w.wins, w.wins + w.losses) && <span className="tabular text-muted"> ({shareOf(w.wins, w.wins + w.losses)})</span>}.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-lg bg-card px-4 py-3">
@@ -261,7 +261,7 @@ export function WinsSummary({ journal }: { journal: Journal }) {
  */
 export function journalPatterns(journal: Pick<Journal, 'stats' | 'differences'>): string[] {
   const { stats, differences } = journal;
-  const MIN = 10; // el mismo mínimo que usa el servidor: con menos, un porcentaje dice muy poco
+  const MIN = MIN_CASES; // el mismo mínimo que usa el servidor: con menos, un porcentaje dice muy poco
   const out: string[] = [];
   const compare = (
     a: JournalStats,

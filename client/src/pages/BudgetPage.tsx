@@ -67,7 +67,8 @@ export function BudgetPage() {
 function Summary({ data }: { data: Budget }) {
   const { income, expenses } = data.analysis;
   const incomeItems = data.items.filter((i) => i.kind === 'INGRESO');
-  const incomeName = incomeItems.length === 1 ? `tu ${incomeItems[0].name.toLowerCase()}` : 'tus ingresos';
+  const several = incomeItems.length > 1;
+  const incomeName = several ? 'tus ingresos' : `tu ${incomeItems[0]?.name.toLowerCase() ?? 'sueldo'}`;
   const c = income.comparison;
   const top = expenses.filter((e) => e.comparison).sort((a, b) => b.comparison!.change - a.comparison!.change)[0];
 
@@ -82,7 +83,8 @@ function Summary({ data }: { data: Budget }) {
     <section className="flex flex-col gap-1.5 rounded-xl bg-panel p-5 text-sm leading-relaxed">
       {c && (
         <p>
-          De {longMonth(c.from)} a {longMonth(c.to)}, {incomeName} subió <b className="tabular">{pct(c.change, 1)}</b> y la inflación{' '}
+          De {longMonth(c.from)} a {longMonth(c.to)}, {incomeName} {several ? 'subieron' : 'subió'} <b className="tabular">{pct(c.change, 1)}</b>
+          {income.leftOut && ' (contando solo los ingresos que tenías en los dos meses)'} y la inflación{' '}
           <b className="tabular">{pct(c.inflation, 1)}</b>:{' '}
           {Math.abs(c.real) < 0.005 ? (
             'mantuviste tu poder de compra.'

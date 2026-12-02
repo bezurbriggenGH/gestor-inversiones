@@ -446,7 +446,8 @@ export interface Budget {
   amounts: { item_id: number; month: string; amount: number }[];
   analysis: {
     leftover: { month: string; amount: number }[];
-    income: { index: MonthPoint[]; comparison: BudgetComparison | null };
+    /** Ingresos comparables: solo los conceptos que están en el primer mes y en cada mes. `leftOut`: alguno quedó afuera. */
+    income: { index: MonthPoint[]; comparison: BudgetComparison | null; leftOut: boolean };
     expenses: { id: number; name: string; index: MonthPoint[]; comparison: BudgetComparison | null }[];
     inflation: MonthPoint[];
     lastInflationMonth: string | null;
