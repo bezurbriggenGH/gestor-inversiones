@@ -21,6 +21,7 @@ import { all, get } from '../db.ts';
 import { confirmSymbolOf } from '../cedears.ts';
 import { buildCedearInfo } from './cedear.ts';
 import { detectRatioChanges } from './clean.ts';
+import { STUCK_SESSIONS, reliableStart } from './stale.ts';
 
 export type QualityCode = 'SIN_HISTORIAL' | 'PRECIO_QUIETO' | 'SPLIT_INCOHERENTE' | 'DATO_SUELTO' | 'SALTO_SIN_CONFIRMAR' | 'OTRO_INSTRUMENTO';
 export type Quality = { ok: true } | { ok: false; code: QualityCode; reason: string };
@@ -29,8 +30,6 @@ export type Quality = { ok: true } | { ok: false; code: QualityCode; reason: str
 const JUMP = 1.8;
 /** Ruedas que se miran antes y después de un split. */
 const WINDOW = 5;
-/** Ruedas seguidas con el mismo precio y sin volumen para decir que el precio está quieto. */
-const STUCK_SESSIONS = 10;
 /** Cuánto puede alejarse el ratio observado del de la tabla antes de decir que es otro instrumento. */
 const WRONG_INSTRUMENT = 5;
 
@@ -108,25 +107,8 @@ function checkFrom(): string {
   return get<{ d: string | null }>("SELECT MIN(date) AS d FROM fx_rates WHERE kind = 'bolsa'")?.d ?? '0000-00-00';
 }
 
-/**
- * Desde qué fecha sirven los precios de un activo: el primer precio guardado o, si después hubo un tramo con
- * el precio quieto (el mismo cierre 10 ruedas o más, sin operaciones), el primer precio posterior a ese tramo.
- * Disney figuró a $10.416 desde el 24/05/2024 hasta el 13/11/2026: sus precios sirven recién desde el 16/11/2026.
- * Muchos CEDEARs tienen tramos así en 2019 y 2020; por eso no se descarta el activo entero, solo ese período.
- * `rows` ordenadas por fecha. Devuelve null si no hay precios.
- */
-export function reliableStart(rows: Row[]): string | null {
-  if (rows.length === 0) return null;
-  let start = rows[0].date;
-  let run = 0;
-  for (let i = 0; i < rows.length; i++) {
-    const same = i > 0 && rows[i].close === rows[i - 1].close && rows[i].volume === 0 && rows[i - 1].volume === 0;
-    run = same ? run + 1 : 1;
-    // Mientras dura el tramo, los precios sirven recién desde el día siguiente (si lo hay)
-    if (run >= STUCK_SESSIONS) start = rows[i + 1]?.date ?? rows[i].date;
-  }
-  return start;
-}
+// Desde qué fecha sirven los precios (tramos de precio congelado): ver stale.ts
+export { reliableStart };
 
 const cache = new Map<string, { stamp: string; quality: Quality; from: string | null }>();
 

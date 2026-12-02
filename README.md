@@ -192,7 +192,8 @@ En vez de emparchar cada caso, la app tiene un solo control (`server/src/service
 
 Además, las operaciones de un activo no pueden ser anteriores a sus **precios confiables**: el primer precio
 guardado o, si hubo un tramo con el precio quieto (10 ruedas o más con el mismo cierre y sin operaciones), el
-primero posterior a ese tramo.
+primero posterior a ese tramo. Solo esos precios se usan: en los cálculos, en el gráfico y los datos de la página de cada
+activo, y para detectar cambios de ratio (un precio congelado que vuelve a moverse no es un cambio de ratio).
 
 Un activo que no cumple no se puede agregar ni simular. Si ya estaba cargado, queda afuera de todos los
 cálculos (valor de la cartera, ganancia, evolución, Diario, comparativa) y la portada lo lista aparte con el

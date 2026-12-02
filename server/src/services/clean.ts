@@ -12,6 +12,7 @@
 //    real (por ejemplo ACN pagando $32.822 por un CEDEAR que vale $5.200). Se descartan.
 import { all, run, tx } from '../db.ts';
 import { confirmSymbolOf } from '../cedears.ts';
+import { reliableStart } from './stale.ts';
 
 /** Un CEDEAR no sube ni baja tanto en un día por el mercado: un salto así es un cambio de ratio. */
 const JUMP = 1.8;
@@ -126,7 +127,13 @@ function fixUnadjustedSplits(ticker: string): void {
 }
 
 function fixRatioChanges(ticker: string): void {
-  const rows = all<{ date: string; close: number }>('SELECT date, close FROM prices WHERE ticker = ? ORDER BY date', ticker);
+  const stored = all<{ date: string; close: number; volume: number | null }>('SELECT date, close, volume FROM prices WHERE ticker = ? ORDER BY date', ticker);
+  // Solo con los precios que sirven: desde el final del último tramo de precio congelado (ver stale.ts). Un precio
+  // congelado no es "el precio de ayer": Disney figuró a $10.416 dos años y medio y el 02/12/2026 volvió a su
+  // precio real ($18.930). Comparado contra el congelado, era un salto de 1,82 sin movimiento en EE.UU., y se tomó
+  // como cambio de ratio: todo el historial quedó 82% más caro. Lo anterior al tramo no se usa en ningún cálculo.
+  const from = reliableStart(stored);
+  const rows = stored.filter((r) => from == null || r.date >= from);
   // Siempre se confirma con el precio de la acción en EE.UU. (lo guarda sync.ts). Sin ese precio no se ajusta
   // nada: la app no adivina. Antes, a un CEDEAR que no está en la tabla de ratios se le tomaba cualquier salto
   // como cambio de ratio: cuando Moderna subió 177% en un día (de US$ 62,96 a US$ 174,38), 10 CEDEARs pasaron a

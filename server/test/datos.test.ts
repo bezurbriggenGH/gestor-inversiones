@@ -240,3 +240,42 @@ describe('Split que Yahoo informa pero sin ajustar los precios anteriores', () =
     }
   });
 });
+
+describe('Un precio congelado que vuelve a moverse no es un cambio de ratio (caso Disney)', () => {
+  // 5 ruedas normales a $10.500, 12 ruedas congeladas en $10.416 sin operaciones y, al descongelarse, el precio
+  // real: $18.930. En EE.UU. la acción no se movió (US$ 130). Contra el congelado, el salto es de 1,82 veces.
+  const days = (n: number, from: number) => Array.from({ length: n }, (_, i) => new Date(Date.UTC(2026, 0, 1 + from + i)).toISOString().slice(0, 10));
+  const normal = days(5, 0).map((date) => ({ date, close: 10_500, volume: 1000 }));
+  const frozen = days(12, 5).map((date) => ({ date, close: 10_416, volume: 0 }));
+  const real = days(5, 17).map((date) => ({ date, close: 18_930, volume: 1000 }));
+
+  test('la corrección de datos no lo ajusta: los precios quedan como estaban y no se registra ningún split', () => {
+    run("INSERT INTO assets (ticker, symbol, name, type) VALUES ('DSN', 'DSN.BA', 'Prueba', 'CEDEAR')");
+    for (const r of [...normal, ...frozen, ...real]) run('INSERT INTO prices (ticker, date, close, volume) VALUES (?, ?, ?, ?)', 'DSN', r.date, r.close, r.volume);
+    for (const date of days(22, 0)) run("INSERT INTO index_values (series, date, value) VALUES ('us:DSN', ?, 130)", date);
+    cleanHistory('DSN');
+    assert.equal(all("SELECT 1 FROM split_events WHERE ticker = 'DSN'").length, 0);
+    const closes = all<{ close: number }>("SELECT close FROM prices WHERE ticker = 'DSN' ORDER BY date").map((r) => r.close);
+    assert.deepEqual(closes, [...normal, ...frozen, ...real].map((r) => r.close)); // antes: los 17 primeros × 1,82
+  });
+
+  test('un cambio de ratio de verdad, después del tramo congelado, se sigue detectando', () => {
+    // Desde el día 22 el CEDEAR pasa a la mitad ($9.465) y EE.UU. sigue en US$ 130: eso sí es un cambio de ratio 2:1
+    const split = days(5, 22);
+    for (const date of split) {
+      run("INSERT INTO prices (ticker, date, close, volume) VALUES ('DSN', ?, 9465, 1000)", date);
+      run("INSERT INTO index_values (series, date, value) VALUES ('us:DSN', ?, 130)", date);
+    }
+    cleanHistory('DSN');
+    assert.deepEqual(all("SELECT date, factor FROM split_events WHERE ticker = 'DSN'").map((r) => ({ ...(r as object) })), [{ date: split[0], factor: 2 }]);
+  });
+
+  test('la página del activo muestra solo los precios que sirven: desde que se descongeló', async () => {
+    const { buildAssetDetail } = await import('../src/services/portfolio.ts');
+    run("INSERT OR IGNORE INTO users (id, name, email, password_hash) VALUES (9, 'Disney', 'disney@test.com', 'x')");
+    run("INSERT INTO user_assets (user_id, ticker) VALUES (9, 'DSN')");
+    const series = buildAssetDetail(9, 'DSN', 'ARS', 'bolsa').series;
+    assert.equal(series[0].date, real[0].date);
+    assert.ok(series.every((p) => p.close !== 10_416));
+  });
+});
