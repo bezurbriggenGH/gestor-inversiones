@@ -61,11 +61,13 @@ export function loadIndex(series: string): DateSeries {
 export function usdIndexInPesos(series: string, fx: DateSeries): DateSeries {
   const usd = loadIndex(series);
   if (usd.empty || fx.empty) return new DateSeries([]);
-  const rows: { date: string; value: number }[] = [];
-  usd.dates.forEach((date, i) => {
-    if (date >= fx.dates[0]) rows.push({ date, value: usd.values[i] * fx.at(date) });
-  });
-  return new DateSeries(rows);
+  // Un valor para cada día con precio o con dólar: el último precio en dólares × el dólar de ESE día. Si
+  // solo se armaba con los días de precio, un feriado de EE.UU. (sin precio del oro) usaba también el dólar
+  // del día anterior: el 19/02/2024 se pasaban $16.445 con el MEP del 16/02 ($1.064,20, US$ 15,45) en vez
+  // del de ese día ($1.112,50, US$ 14,78), y se compraba 4,5% más oro del que alcanzaba.
+  const from = usd.dates[0] > fx.dates[0] ? usd.dates[0] : fx.dates[0];
+  const dates = [...new Set([...usd.dates, ...fx.dates])].filter((d) => d >= from).sort();
+  return new DateSeries(dates.map((date) => ({ date, value: usd.at(date) * fx.at(date) })));
 }
 
 function addDaysIso(iso: string, n: number): string {

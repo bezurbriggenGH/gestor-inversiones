@@ -159,15 +159,17 @@ export function Insights({ data, history }: { data: Portfolio; history?: History
   const items: { tone: 'up' | 'down' | 'info'; text: ReactNode }[] = [];
   const b = (t: string, cls = '') => <span className={`tabular font-medium ${cls}`}>{t}</span>;
 
-  // Último día con precios: qué movió más la cartera, en plata
-  const mover = [...held].sort((a, c) => Math.abs(c.dayChange) - Math.abs(a.dayChange))[0];
+  // Último día con precios: qué empujó más la cartera para el mismo lado que el total. El que más se movió
+  // puede haber ido en contra: "perdió US$ 7,88. Lo que más pesó fue COME (+US$ 5,70)" no se entendía.
+  const gained = data.summary.dayChange >= 0;
+  const mover = held.filter((p) => (gained ? p.dayChange > 0 : p.dayChange < 0)).sort((a, c) => Math.abs(c.dayChange) - Math.abs(a.dayChange))[0];
   if (mover && Math.abs(data.summary.dayChange) > 0) {
     items.push({
-      tone: data.summary.dayChange >= 0 ? 'up' : 'down',
+      tone: gained ? 'up' : 'down',
       text: (
         <>
-          {capitalize(dayLabel(latestPriceDate(data.positions)))} tu cartera {data.summary.dayChange >= 0 ? 'ganó' : 'perdió'}{' '}
-          {b(money(Math.abs(data.summary.dayChange), currency))}. Lo que más pesó fue {b(mover.ticker)} (
+          {capitalize(dayLabel(latestPriceDate(data.positions)))} tu cartera {gained ? 'ganó' : 'perdió'}{' '}
+          {b(money(Math.abs(data.summary.dayChange), currency))}. Lo que más {gained ? 'sumó' : 'restó'} fue {b(mover.ticker)} (
           {b(money(mover.dayChange, currency, true), tone(mover.dayChange))}).
         </>
       ),

@@ -163,6 +163,14 @@ describe('Oro y Bitcoin: series en dólares pasadas a pesos con el dólar de cad
     assert.ok(Math.abs(btc.value! - 1.2) < 1e-9);
   });
 
+  test('feriado en EE.UU. (hay dólar, no hay precio): último precio × el dólar de ESE día, no el del día del precio', () => {
+    // Una serie con precio el 02/01/2025 (US$ 100) y sin precio el 01/07/2025, que acá sí tiene dólar ($1.500)
+    run("INSERT INTO index_values (series, date, value) VALUES ('feriado', '2025-01-02', 100)");
+    const s = usdIndexInPesos('feriado', loadFx('contadoconliqui'));
+    assert.equal(s.at('2025-01-02'), 100 * 1000);
+    assert.equal(s.at('2025-07-01'), 100 * 1500); // antes: 100 × 1.000 (el dólar del 02/01)
+  });
+
   test('el oro, con datos desde después de la primera compra, no se compara', () => {
     const oro = buildHistory(2, 'ARS', 'contadoconliqui').benchmarks.find((b) => b.key === 'oro')!;
     assert.equal(oro.available, false);
