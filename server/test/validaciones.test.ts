@@ -418,17 +418,26 @@ describe('Números raros y precios con un cero de más', () => {
     assert.equal((await add({ quantity: '10', price: '100.5' })).status, 201);
   });
 
-  test('un precio a más de 10 veces del cierre de ese día se rechaza: AAA cerró a $100 el 02/01/2025', async () => {
+  test('un precio a más de 5 veces del cierre de ese día se rechaza: AAA cerró a $100 el 02/01/2025', async () => {
     const r = await add({ price: 100_000 });
     assert.equal(r.status, 400);
-    assert.match(r.error!, /más de 10 veces del cierre/);
+    assert.match(r.error!, /más de 5 veces del cierre/);
     assert.equal((await add({ price: 9 })).status, 400); // un cero de menos
     assert.equal((await add({ price: 150 })).status, 201); // lejos, pero posible
   });
 
+  test('un cero de más se ataja aunque quede apenas debajo de 10 veces: el precio real era $99 y se cargó $990', async () => {
+    // Con el límite de 10 veces, $990 (9,9 veces el cierre de $100) pasaba; y $10,10 (un cero de menos de $101) también
+    assert.equal((await add({ price: 990 })).status, 400);
+    assert.equal((await add({ price: 10.1 })).status, 400);
+    // Lo posible sigue entrando: el doble o la mitad del cierre
+    assert.equal((await add({ price: 200 })).status, 201);
+    assert.equal((await add({ price: 50 })).status, 201);
+  });
+
   test('importado, también', async () => {
     const r = await call('POST', '/import', { csv: 'Fecha;Tipo;Ticker;Cantidad;Precio;Comision\n02/01/2025;Compra;AAA;1;100000;0', commit: false });
-    assert.match(r.body.rows[0].errors.join(), /más de 10 veces del cierre/);
+    assert.match(r.body.rows[0].errors.join(), /más de 5 veces del cierre/);
   });
 });
 

@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { useAuth } from '../auth';
 import { useCosts, useHistory, useHold, useJournal, usePortfolio } from '../hooks';
 import { useSettings } from '../settings';
-import { FX_LABEL, date, money, num, pct, share, todayIso, tone } from '../format';
+import { FX_LABEL, date, money, num, pct, share, shareOf, todayIso, tone } from '../format';
 import { Button, ErrorBox, Loading } from '../components/ui';
 import { CostsResult, HoldResult, journalPatterns } from '../components/Balance';
 
@@ -97,7 +97,14 @@ export function ReportPage() {
         <p className="tabular text-sm text-muted">
           De la ganancia total: {money(s.unrealized, currency, true)} en lo que tenés hoy, {money(s.realized, currency, true)} en ventas ya hechas y{' '}
           {money(s.dividends, currency, true)} en dividendos. Es un {pct(s.totalGainPct)} sobre los {money(s.peakCapital, currency)} que llegaste a
-          tener puestos.
+          tener puestos{currency === 'ARS' && ', en pesos sin descontar la inflación'}.
+          {/* En pesos, la ganancia nominal se infla con la inflación: como en la portada, va al lado la real */}
+          {currency === 'ARS' && p.realReturn && (
+            <>
+              {' '}
+              Descontada la inflación (IPC), la ganancia es de <span className={tone(p.realReturn.gain)}>{money(p.realReturn.gain, 'ARS', true)}</span>.
+            </>
+          )}
         </p>
       </Block>
 
@@ -204,9 +211,10 @@ export function ReportPage() {
         <div className="grid gap-3 sm:grid-cols-4">
           {/* La medida principal: que un precio suba no prueba que elegiste bien si en esos días subió todo */}
           <Fact label="Contra el mercado" value={j.vsMarket.compared ? `${j.vsMarket.beat} de ${j.vsMarket.compared}` : '—'} />
-          <Fact label="Aciertos" value={j.stats.all.hitRate == null ? '—' : share(j.stats.all.hitRate)} />
-          <Fact label="En compras" value={j.stats.buys.hitRate == null ? '—' : share(j.stats.buys.hitRate)} />
-          <Fact label="En ventas" value={j.stats.sells.hitRate == null ? '—' : share(j.stats.sells.hitRate)} />
+          {/* Con menos de 10 casos no hay porcentaje (como en el Diario): se muestra la cantidad */}
+          {([['Aciertos', j.stats.all], ['En compras', j.stats.buys], ['En ventas', j.stats.sells]] as const).map(([label, s]) => (
+            <Fact key={label} label={label} value={s.judged === 0 ? '—' : (shareOf(s.hits, s.judged) ?? `${s.hits} de ${s.judged}`)} />
+          ))}
         </div>
         <p className="text-sm text-muted">
           {j.vsMarket.compared > 0 &&
@@ -219,7 +227,7 @@ export function ReportPage() {
         {j.closed.count > 0 && (
           <p className="tabular text-sm">
             Ganaste plata en {j.closed.wins} de {j.closed.wins + j.closed.losses} ventas
-            {j.closed.winRate != null && ` (${share(j.closed.winRate)})`}: {money(j.closed.gained, j.closed.currency, true, true)} en las buenas y{' '}
+            {shareOf(j.closed.wins, j.closed.wins + j.closed.losses) && ` (${shareOf(j.closed.wins, j.closed.wins + j.closed.losses)})`}: {money(j.closed.gained, j.closed.currency, true, true)} en las buenas y{' '}
             {money(-j.closed.lost, j.closed.currency, true, true)} en las malas, contra tu precio promedio
             {j.closed.currency === 'USD' && ', medido en dólares'}.
           </p>

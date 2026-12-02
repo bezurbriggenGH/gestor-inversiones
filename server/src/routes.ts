@@ -339,9 +339,10 @@ export function plainNumber(v: unknown): number {
   return typeof v === 'string' && /^\s*\d+(\.\d+)?\s*$/.test(v) ? Number(v) : NaN;
 }
 
-// Un precio más de 10 veces más alto o más bajo que el cierre de ese día es un cero de más o de menos:
-// ni en un día de pánico una acción opera a la décima parte de su cierre
-const MAX_PRICE_JUMP = 10;
+// Un precio más de 5 veces más alto o más bajo que el cierre de ese día es un cero de más o de menos: ni en un
+// día de pánico una acción opera a la quinta parte de su cierre. Antes el límite era 10 veces, y un cero de más
+// es justo 10 veces: con un cierre de $618, una compra a $6.150 (era $615) quedaba debajo de $6.180 y pasaba.
+const MAX_PRICE_JUMP = 5;
 
 /**
  * ¿El precio de una compra o venta es absurdo comparado con el cierre de ese día? Se compara en la escala
@@ -355,7 +356,7 @@ export function priceProblem(ticker: string, type: OpType, date: string, price: 
   const close = row.close * splitFactorAfter(ticker, date);
   if (price <= close * MAX_PRICE_JUMP && price >= close / MAX_PRICE_JUMP) return null;
   const fmt = (v: number) => `$${v.toLocaleString('es-AR', { maximumFractionDigits: 2 })}`;
-  return `El precio (${fmt(price)}) está a más de 10 veces del cierre de ese día (${fmt(close)}): revisá que no sobre o falte un cero`;
+  return `El precio (${fmt(price)}) está a más de ${MAX_PRICE_JUMP} veces del cierre de ese día (${fmt(close)}): revisá que no sobre o falte un cero`;
 }
 
 /**

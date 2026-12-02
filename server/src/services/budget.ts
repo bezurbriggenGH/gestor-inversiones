@@ -103,7 +103,30 @@ export function inflationIndex(from: string, until: string, ipc: Map<string, num
   return out;
 }
 
-/** Todo el análisis: ingresos sumados, cada gasto, la inflación y lo que queda cada mes. */
+/**
+ * Los ingresos que se pueden comparar contra un mes base: en cada mes, solo los conceptos que también estaban
+ * en el mes base, sumados en los dos. Un ingreso que aparece después (un extra de $500.000 en septiembre) o que
+ * deja de estar no es una suba ni una baja del sueldo: antes se sumaba todo, y un sueldo que subió 15% se leía
+ * como +40%. Ejemplo: sueldo $2.000.000 en junio y $2.300.000 en octubre, y un extra de $500.000 solo en
+ * septiembre y octubre → octubre se compara con 2.300.000 contra 2.000.000: +15%.
+ * Devuelve, para cada mes, la suma comparable de ese mes y la del mes base (las dos con los mismos conceptos).
+ */
+export function comparableIncome(byItem: Map<number, Map<string, number>>, base: string): Map<string, { now: number; base: number }> {
+  const out = new Map<string, { now: number; base: number }>();
+  for (const values of byItem.values()) {
+    const start = values.get(base);
+    if (start === undefined) continue;
+    for (const [month, amount] of values) {
+      const acc = out.get(month) ?? { now: 0, base: 0 };
+      acc.now += amount;
+      acc.base += start;
+      out.set(month, acc);
+    }
+  }
+  return out;
+}
+
+/** Todo el análisis: ingresos comparables, cada gasto, la inflación y lo que queda cada mes. */
 export function analyzeBudget(items: BudgetItem[], amounts: BudgetAmount[], ipc: Map<string, number>) {
   const kindOf = new Map(items.map((i) => [i.id, i.kind]));
   const byItem = new Map<number, Map<string, number>>(items.map((i) => [i.id, new Map()]));
@@ -121,10 +144,21 @@ export function analyzeBudget(items: BudgetItem[], amounts: BudgetAmount[], ipc:
   const firstIncome = [...income.keys()].sort()[0];
   const lastMonth = months[months.length - 1];
 
+  // Ingresos comparables contra el primer mes con ingresos: el índice de cada mes y la suba se calculan solo
+  // con los conceptos que estaban en los dos meses (ver comparableIncome)
+  const incomeItems = new Map([...byItem].filter(([id]) => kindOf.get(id) === 'INGRESO'));
+  const comparable = firstIncome ? comparableIncome(incomeItems, firstIncome) : new Map<string, { now: number; base: number }>();
+  const incomeIndex = [...comparable.keys()].sort().map((m) => ({ month: m, value: (comparable.get(m)!.now / comparable.get(m)!.base) * 100 }));
+  // La suba hasta el último mes con inflación publicada (como cada gasto): se pasa el índice a compareToInflation
+  const incomeComparison = compareToInflation(new Map(incomeIndex.map((p) => [p.month, p.value])), ipc);
+  // ¿Quedó afuera algún ingreso porque está en uno solo de los dos meses comparados? (la pantalla lo aclara)
+  const leftOut =
+    incomeComparison != null && [...incomeItems.values()].some((v) => v.has(incomeComparison.to) !== v.has(incomeComparison.from));
+
   return {
     /** Lo que queda cada mes: ingresos − gastos (solo meses con los dos cargados) */
     leftover: months.filter((m) => income.has(m) && expenses.has(m)).map((m) => ({ month: m, amount: income.get(m)! - expenses.get(m)! })),
-    income: { index: toIndex(income), comparison: compareToInflation(income, ipc) },
+    income: { index: incomeIndex, comparison: incomeComparison, leftOut },
     expenses: items
       .filter((i) => i.kind === 'GASTO')
       .map((i) => ({ id: i.id, name: i.name, index: toIndex(byItem.get(i.id)!), comparison: compareToInflation(byItem.get(i.id)!, ipc) })),

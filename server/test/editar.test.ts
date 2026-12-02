@@ -202,3 +202,24 @@ describe('Operaciones anteriores a los precios guardados', () => {
     assert.equal(saved(id).date, '2025-01-02');
   });
 });
+
+describe('Venta sin respaldo antes de un split: el aviso habla en las cantidades que cargaste', () => {
+  test('3 compradas antes de un ×3 y una venta de 5: "se venderían 5… había 3", no "15… había 9"', async () => {
+    run("INSERT INTO assets (ticker, symbol, name, type, last_sync) VALUES ('TRI', 'TRI.BA', 'Prueba', 'ACCION', ?)", Date.now());
+    run("INSERT INTO user_assets (user_id, ticker) VALUES (1, 'TRI')");
+    run("INSERT INTO sync_state (key, value) VALUES ('splits:TRI', ?)", Date.now());
+    // Precio guardado ya en la escala de hoy: $100 (antes del ×3 del 03/03/2025, una acción valía $300)
+    run("INSERT INTO prices (ticker, date, close) VALUES ('TRI', '2025-01-02', 100), ('TRI', '2025-03-03', 100)");
+    run("INSERT INTO split_events (ticker, date, factor) VALUES ('TRI', '2025-03-03', 3)");
+    await add('TRI', { date: '2025-01-02', quantity: 3, price: 300 });
+    const r = await call('POST', '/assets/TRI/operations', { type: 'VENTA', date: '2025-01-03', quantity: 5, price: 300, fees: 0 });
+    assert.equal(r.status, 409);
+    assert.match(r.error!, /se venderían 5 unidades, pero en ese momento había 3\./);
+  });
+
+  test('después del split, en la escala nueva: con 9 (las 3 de antes × 3), vender 10 dice "10… había 9"', async () => {
+    const r = await call('POST', '/assets/TRI/operations', { type: 'VENTA', date: '2025-03-04', quantity: 10, price: 100, fees: 0 });
+    assert.equal(r.status, 409);
+    assert.match(r.error!, /se venderían 10 unidades, pero en ese momento había 9\./);
+  });
+});
