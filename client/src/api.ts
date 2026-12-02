@@ -246,7 +246,7 @@ export interface NewOperation {
   note_link: string;
 }
 
-export type BenchmarkKey = 'inflacion' | 'dolar' | 'plazofijo' | 'merval' | 'spy';
+export type BenchmarkKey = 'inflacion' | 'dolar' | 'plazofijo' | 'merval' | 'spy' | 'oro' | 'bitcoin';
 
 export interface History {
   currency: Currency;

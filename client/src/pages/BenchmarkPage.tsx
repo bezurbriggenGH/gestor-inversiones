@@ -13,12 +13,15 @@ const COLORS: Record<BenchmarkKey, string> = {
   plazofijo: '#5a9bb0',
   merval: '#b0607f',
   spy: '#5b7fb8',
+  oro: '#8f9a3c',
+  bitcoin: '#e0703a',
 };
 
 export function BenchmarkPage() {
   const { currency } = useSettings();
   const { data, isLoading, error } = useHistory();
-  const [hidden, setHidden] = useState<Set<BenchmarkKey>>(new Set(['merval', 'spy']));
+  // Arrancan apagadas las alternativas de riesgo: Bitcoin puede multiplicarse y achatar las demás líneas
+  const [hidden, setHidden] = useState<Set<BenchmarkKey>>(new Set(['merval', 'spy', 'oro', 'bitcoin']));
 
   const lines = useMemo<ChartLine[]>(() => {
     if (!data) return [];
@@ -175,7 +178,12 @@ export function BenchmarkPage() {
           <p>
             Inflación: IPC del INDEC, repartido parejo dentro de cada mes (el mes que todavía no se publicó se estima con el último dato).
             Plazo fijo: tasa promedio de depósitos a 30 días, renovado cada mes. Merval y S&amp;P 500: precio del índice y del CEDEAR SPY, sin
-            dividendos (tu cartera sí los cuenta, así que contra esos dos la comparación te favorece un poco).
+            dividendos (tu cartera sí los cuenta, así que contra esos dos la comparación te favorece un poco). Oro y Bitcoin: precio en
+            dólares del fondo GLD y de Bitcoin, pasado a pesos con el dólar de cada día (el que elegiste para ver la cartera).
+          </p>
+          <p>
+            Bitcoin sube y baja mucho más que una cartera de acciones: según en qué fechas compraste, le podés ganar o perder por mucho sin
+            que eso diga si invertiste bien. Usalo como referencia de "qué hubiera pasado", no como vara para medirte.
           </p>
           <p>
             A cada alternativa le llega toda la plata que pusiste, comisiones incluidas, y no paga comisiones (eso te juega en contra). Fuentes:

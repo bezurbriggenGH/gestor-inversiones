@@ -3,9 +3,9 @@ import './helpers.ts';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { run } from '../src/db.ts';
-import { buildHistory } from '../src/services/history.ts';
+import { buildHistory, usdIndexInPesos } from '../src/services/history.ts';
 import { simulate } from '../src/services/simulator.ts';
-import { buildAssetDetail } from '../src/services/portfolio.ts';
+import { buildAssetDetail, loadFx } from '../src/services/portfolio.ts';
 
 // Precios y dólar planos, e inflación en cero (IPC de 0% desde diciembre de 2024): las cuentas se sacan a mano
 run("INSERT INTO index_values (series, date, value) VALUES ('ipc', '2024-12-31', 0)");
@@ -123,5 +123,49 @@ describe('Simulador en dólares: cada dividendo con el dólar del día en que se
     assert.ok(Math.abs(sim.dividendsCash - 0.093) < 1e-9);
     const activo = sim.results.find((r) => r.key === 'activo')!;
     assert.ok(activo.available && Math.abs(activo.value - (10 * 100) / 2000 - 0.093) < 1e-9);
+  });
+});
+
+describe('Oro y Bitcoin: series en dólares pasadas a pesos con el dólar de cada día', () => {
+  // Con el dólar CCL (aparte del MEP de los otros casos): $1.000 el 02/01/2025 y $1.500 el 01/07/2025.
+  // Bitcoin: US$ 50.000 → US$ 60.000. Compro $1.000 de una acción que no se mueve.
+  run("INSERT INTO users (id, name, email, password_hash) VALUES (2, 'Cripto', 'cripto@test.com', 'x')");
+  run("INSERT INTO assets (ticker, symbol, name, type) VALUES ('BBB', 'BBB.BA', 'Plana', 'ACCION')");
+  run("INSERT INTO user_assets (user_id, ticker) VALUES (2, 'BBB')");
+  for (const [date, ccl, btc] of [['2025-01-02', 1000, 50000], ['2025-07-01', 1500, 60000]] as const) {
+    run("INSERT INTO prices (ticker, date, close) VALUES ('BBB', ?, 100)", date);
+    run("INSERT INTO fx_rates (kind, date, sell) VALUES ('contadoconliqui', ?, ?)", date, ccl);
+    run("INSERT INTO index_values (series, date, value) VALUES ('bitcoin', ?, ?)", date, btc);
+  }
+  // Un dato de Bitcoin anterior al primer dólar guardado: no se sabe a cuántos pesos equivalía
+  run("INSERT INTO index_values (series, date, value) VALUES ('bitcoin', '2024-12-30', 40000)");
+  // Bitcoin cotiza el sábado 04/01/2025: se usa el dólar del viernes 03 (no hay) → el del jueves 02
+  run("INSERT INTO index_values (series, date, value) VALUES ('bitcoin', '2025-01-04', 55000)");
+  // El oro tiene datos recién desde el 03/03/2025, después de la primera compra
+  for (const date of ['2025-03-03', '2025-07-01']) run("INSERT INTO index_values (series, date, value) VALUES ('oro', ?, 3000)", date);
+  run("INSERT INTO operations (user_id, ticker, type, date, quantity, price) VALUES (2, 'BBB', 'COMPRA', '2025-01-02', 10, 100)");
+
+  test('cada día con su dólar; antes del primer dólar no hay dato; el sábado usa el último dólar', () => {
+    const s = usdIndexInPesos('bitcoin', loadFx('contadoconliqui'));
+    assert.deepEqual(s.dates, ['2025-01-02', '2025-01-04', '2025-07-01']);
+    assert.deepEqual(s.values, [50_000_000, 55_000_000, 90_000_000]); // 50.000 × 1.000; 55.000 × 1.000; 60.000 × 1.500
+  });
+
+  test('en pesos: $1.000 compran 1/50.000 de Bitcoin, que hoy vale 1/50.000 × $90.000.000 = $1.800', () => {
+    const btc = buildHistory(2, 'ARS', 'contadoconliqui').benchmarks.find((b) => b.key === 'bitcoin')!;
+    assert.equal(btc.available, true);
+    assert.ok(Math.abs(btc.value! - 1800) < 1e-6);
+    assert.ok(Math.abs(btc.diff! - (1000 - 1800)) < 1e-6); // la acción plana vale $1.000
+  });
+
+  test('en dólares rinde lo mismo que Bitcoin en dólares: US$ 1 → US$ 1,20 (+20%)', () => {
+    const btc = buildHistory(2, 'USD', 'contadoconliqui').benchmarks.find((b) => b.key === 'bitcoin')!;
+    assert.ok(Math.abs(btc.value! - 1.2) < 1e-9);
+  });
+
+  test('el oro, con datos desde después de la primera compra, no se compara', () => {
+    const oro = buildHistory(2, 'ARS', 'contadoconliqui').benchmarks.find((b) => b.key === 'oro')!;
+    assert.equal(oro.available, false);
+    assert.equal(oro.startsAfter, '2025-03-03');
   });
 });
