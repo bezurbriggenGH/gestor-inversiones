@@ -28,6 +28,12 @@ export async function fetchDepositRate(): Promise<IndexPoint[]> {
 }
 
 /**
+ * Series que se guardan en dólares y se pasan a pesos al comparar. Se usan las de EE.UU. porque los
+ * CEDEAR de oro (GLD) y de Bitcoin (IBIT) recién cotizan en BYMA desde diciembre de 2024.
+ */
+export const USD_SERIES = { oro: 'GLD', bitcoin: 'BTC-USD' } as const;
+
+/**
  * Cierres diarios de un símbolo de Yahoo (índice Merval, CEDEAR de SPY, etc.).
  * Con `from` pide solo desde esa fecha; sin `from`, 10 años.
  */

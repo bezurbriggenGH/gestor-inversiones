@@ -30,11 +30,16 @@ export const BENCHMARKS = {
   plazofijo: { label: 'Plazo fijo', description: 'Plazo fijo a 30 días renovado' },
   merval: { label: 'Merval', description: 'Índice de las principales acciones argentinas (solo precio, sin dividendos)' },
   spy: { label: 'S&P 500', description: 'Las 500 mayores empresas de EE.UU. (CEDEAR SPY, solo precio, sin dividendos)' },
+  oro: { label: 'Oro', description: 'Precio del oro en dólares (fondo GLD), pasado a pesos con el dólar de cada día' },
+  bitcoin: {
+    label: 'Bitcoin',
+    description: 'Precio de Bitcoin en dólares, pasado a pesos con el dólar de cada día. Mucho más riesgoso: sirve de referencia, no para juzgar tu cartera',
+  },
 } as const;
 export type BenchmarkKey = keyof typeof BENCHMARKS;
 
 /** Índices que cotizan todos los días hábiles: si no tienen datos hace más de STALE_DAYS, quedaron congelados. */
-const DAILY_INDICES: BenchmarkKey[] = ['merval', 'spy'];
+const DAILY_INDICES: BenchmarkKey[] = ['merval', 'spy', 'oro', 'bitcoin'];
 const STALE_DAYS = 7;
 
 interface Flow {
@@ -44,6 +49,23 @@ interface Flow {
 
 export function loadIndex(series: string): DateSeries {
   return new DateSeries(all('SELECT date, value FROM index_values WHERE series = ? ORDER BY date', series));
+}
+
+/**
+ * Una serie en dólares pasada a pesos con el dólar de cada día (el mismo que elegiste para ver la cartera).
+ * Ejemplo: Bitcoin a US$ 60.000 con el dólar a $1.200 vale $72.000.000 ese día. Los fines de semana
+ * (Bitcoin cotiza siempre) se usa el dólar del último día hábil. Arranca recién cuando hay dólar:
+ * antes no se sabría a cuántos pesos equivalía, y la comparación queda afuera como cualquier índice
+ * que empieza después de tu primera operación.
+ */
+export function usdIndexInPesos(series: string, fx: DateSeries): DateSeries {
+  const usd = loadIndex(series);
+  if (usd.empty || fx.empty) return new DateSeries([]);
+  const rows: { date: string; value: number }[] = [];
+  usd.dates.forEach((date, i) => {
+    if (date >= fx.dates[0]) rows.push({ date, value: usd.values[i] * fx.at(date) });
+  });
+  return new DateSeries(rows);
 }
 
 function addDaysIso(iso: string, n: number): string {
@@ -173,6 +195,8 @@ export function buildHistory(userId: number, currency: Currency, kind: FxKind) {
     plazofijo: plazoFijoIndex(addDaysIso(start, -1), today),
     merval: loadIndex('merval'),
     spy: loadIndex('spy'),
+    oro: usdIndexInPesos('oro', fx),
+    bitcoin: usdIndexInPesos('bitcoin', fx),
   };
   // Un índice cuyos datos empiezan después de tu primera operación no se puede comparar: para las compras
   // anteriores se usaría su primer valor, de años después. El S&P 500 (CEDEAR SPY) tiene datos desde el

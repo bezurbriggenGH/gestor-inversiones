@@ -5,7 +5,7 @@ import { db, all, get, run, tx } from '../db.ts';
 import { fetchChart, fetchProfile, type Bar, type Dividend, type Split } from '../providers/yahoo.ts';
 import { inCatalog, translateSector } from './exposure.ts';
 import { FX_KINDS, fetchFxHistory, fetchFxToday, type FxPoint, type FxKind } from '../providers/dolar.ts';
-import { fetchDepositRate, fetchIpc, fetchYahooSeries, type IndexPoint } from '../providers/indices.ts';
+import { USD_SERIES, fetchDepositRate, fetchIpc, fetchYahooSeries, type IndexPoint } from '../providers/indices.ts';
 import { checkAlerts } from './alerts.ts';
 import { cleanHistory, unadjustedSplits } from './clean.ts';
 import { addDays, arDate, lastMarketTime } from '../util.ts';
@@ -294,6 +294,8 @@ export function syncIndices(force = false): Promise<void> {
     const jobs: [string, () => Promise<IndexPoint[]>][] = [
       ['merval', () => fetchYahooSeries('^MERV', since('merval'))],
       ['spy', () => fetchYahooSeries('SPY.BA', since('spy'))],
+      // Oro y Bitcoin en dólares (se pasan a pesos al comparar)
+      ...Object.entries(USD_SERIES).map(([name, symbol]): [string, () => Promise<IndexPoint[]>] => [name, () => fetchYahooSeries(symbol, since(name))]),
     ];
     // Inflación (IPC mensual) y plazo fijo: la fuente solo da el historial completo; una vez por día alcanza
     for (const [name, fn] of [['ipc', fetchIpc], ['plazofijo', fetchDepositRate]] as const) {
