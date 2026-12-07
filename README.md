@@ -3,6 +3,14 @@
 App web para seguir una cartera de **acciones argentinas y CEDEARs** (BYMA), con precios
 reales actualizados día a día y vista en **pesos o dólares** (MEP o CCL).
 
+<p align="center"><img src="docs/capturas/cartera.png" alt="Cartera: valor, ganancia total y rendimiento descontada la inflación" width="100%"></p>
+
+| Comparativa contra inflación, dólar MEP y plazo fijo | Mapa de la cartera |
+|---|---|
+| <img src="docs/capturas/comparativa.png" alt="Comparativa de la cartera contra inflación, dólar y plazo fijo"> | <img src="docs/capturas/composicion.png" alt="Mapa de la cartera por tamaño de tenencia"> |
+
+<sub>Capturas con una cartera de ejemplo.</sub>
+
 ## Funciones
 
 - **Cartera**: cuánto vale, cuánto ganaste en total (en lo que tenés, en ventas y en dividendos) y el rendimiento por año. Viendo en pesos, el número grande es el rendimiento descontada la inflación (el de pesos sin descontar va abajo): con inflación alta, ganar 38% por año en pesos puede ser quedarse igual. Al lado de la ganancia total en pesos va también la ganancia descontada la inflación. Si a un activo le falta el precio del día (Yahoo todavía no lo publicó o no operó), dice "sin dato" en vez de un 0% inventado, y la app vuelve a consultar cada hora hasta dos días después del cierre. Si Yahoo tarda, la portada no lo espera más de 2 segundos: muestra los últimos precios guardados y se completa sola.
