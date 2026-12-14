@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { run } from '../src/db.ts';
 import { buildHistory, usdIndexInPesos } from '../src/services/history.ts';
 import { simulate } from '../src/services/simulator.ts';
-import { buildAssetDetail, loadFx } from '../src/services/portfolio.ts';
+import { buildAssetDetail, buildPortfolio, loadFx } from '../src/services/portfolio.ts';
 
 // Precios y dólar planos, e inflación en cero (IPC de 0% desde diciembre de 2024): las cuentas se sacan a mano
 run("INSERT INTO index_values (series, date, value) VALUES ('ipc', '2024-12-31', 0)");
@@ -25,11 +25,13 @@ describe('Vendiste mucho más de lo que pusiste', () => {
   run("INSERT INTO operations (user_id, ticker, type, date, quantity, price) VALUES (1, 'AAA', 'VENTA', '2025-06-02', 8, 300)");
   const h = buildHistory(1, 'ARS', 'bolsa');
 
-  test('la ganancia contra la inflación se informa en plata y no como "0%"', () => {
-    // Con inflación cero, esa plata "valdría" 1.000 − 2.400 = −1.400: no hay porcentaje posible.
-    // Ganancia real = 600 − (−1.400) = 2.000, lo mismo que la ganancia en pesos.
-    assert.equal(h.realReturn!.pct, null);
+  test('la ganancia contra la inflación: $2.000 sobre lo máximo puesto ($1.000) = +200%, igual que sin inflación', () => {
+    // Con inflación cero, esa plata "valdría" 1.000 − 2.400 = −1.400. Ganancia real = 600 − (−1.400) = 2.000, lo
+    // mismo que la ganancia en pesos. El % va sobre la misma base que la ganancia sin descontar: lo máximo que
+    // llegaste a tener puesto ($1.000). Antes era 600 ÷ (−1.400) − 1: sin porcentaje posible.
     assert.equal(h.realReturn!.gain, 2000);
+    assert.equal(h.realReturn!.pct, 2);
+    assert.equal(buildPortfolio(1, 'ARS', 'bolsa').summary.totalGainPct, 2);
   });
 
   test('la alternativa queda en −1.400 (no alcanzaba para esa venta) y no se le calcula porcentaje', () => {
@@ -175,5 +177,32 @@ describe('Oro y Bitcoin: series en dólares pasadas a pesos con el dólar de cad
     const oro = buildHistory(2, 'ARS', 'contadoconliqui').benchmarks.find((b) => b.key === 'oro')!;
     assert.equal(oro.available, false);
     assert.equal(oro.startsAfter, '2025-03-03');
+  });
+});
+
+describe('Contra la inflación, con muchas ventas: la misma base que la ganancia sin descontar', () => {
+  // Inflación de 10% en enero de 2026 (repartida en sus 31 días). Compro 10 a $100 el 02/01 ($1.000) y el 30/01
+  // vendo 9 a $150 ($1.350). Me queda 1 que hoy vale $150. Ganancia sin descontar: 1.350 + 150 − 1.000 = $500,
+  // sobre lo máximo puesto ($1.000) = +50%.
+  run("INSERT INTO users (id, name, email, password_hash) VALUES (7, 'Base', 'base@test.com', 'x')");
+  run("INSERT INTO assets (ticker, symbol, name, type) VALUES ('BAS', 'BAS.BA', 'Prueba', 'ACCION')");
+  run("INSERT INTO user_assets (user_id, ticker) VALUES (7, 'BAS')");
+  run("INSERT INTO index_values (series, date, value) VALUES ('ipc', '2026-01-31', 10), ('ipc', '2026-02-28', 0)");
+  for (const [date, px] of [['2026-01-02', 100], ['2026-01-30', 150], ['2026-02-27', 150]] as const) {
+    run("INSERT INTO prices (ticker, date, close) VALUES ('BAS', ?, ?)", date, px);
+    run("INSERT OR IGNORE INTO fx_rates (kind, date, sell) VALUES ('bolsa', ?, 1000)", date);
+  }
+  run("INSERT INTO operations (user_id, ticker, type, date, quantity, price) VALUES (7, 'BAS', 'COMPRA', '2026-01-02', 10, 100)");
+  run("INSERT INTO operations (user_id, ticker, type, date, quantity, price) VALUES (7, 'BAS', 'VENTA', '2026-01-30', 9, 150)");
+
+  test('el % real no puede salir mayor que el nominal por usar otra base', () => {
+    const real = buildHistory(7, 'ARS', 'bolsa').realReturn!;
+    const nominal = buildPortfolio(7, 'ARS', 'bolsa').summary.totalGainPct;
+    assert.ok(Math.abs(nominal - 0.5) < 1e-9);
+    // Con inflación positiva, la ganancia real es menor que la nominal y se divide por lo máximo puesto en pesos
+    // de hoy (un poco más que $1.000): el % real tiene que quedar debajo del 50%
+    assert.ok(real.gain < 500);
+    assert.ok(real.pct! < nominal);
+    assert.ok(real.pct! > 0);
   });
 });

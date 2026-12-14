@@ -52,7 +52,10 @@ function RealReturn({ real, irr }: { real: RealReturnData; irr: number | null })
       <span className="text-sm text-muted">
         {(real.pct ?? real.gain) >= 0 ? 'Por encima' : 'Por debajo'} de la inflación{real.pct == null && ', en pesos de hoy'}
       </span>
-      <span className="text-xs text-muted">Se mide por año cuando tus operaciones cumplen un año</span>
+      <span className="text-xs text-muted">
+        Sobre lo máximo que llegaste a tener puesto, en pesos de hoy (la misma base que la ganancia sin descontar). Se mide por año
+        cuando tus operaciones cumplen un año.
+      </span>
     </>
   );
 }

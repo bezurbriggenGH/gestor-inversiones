@@ -295,10 +295,18 @@ export function buildHistory(userId: number, currency: Currency, kind: FxKind) {
     // lado de la TIR nominal. Ejemplo: ganar 39% en un año con 35% de inflación es 1,39 / 1,35 − 1 ≈ 3% real.
     const realFlows = flows.map((f) => ({ date: f.date, amount: -f.amount / inflIdx.at(f.date) }));
     const irr = xirr([...realFlows, { date: last.date, amount: valueArs / inflIdx.at(last.date) }]);
-    // Si sacaste más de lo que esa plata habría valido con inflación (vendiste muy por encima de lo que
-    // pusiste), lo que "tendrías" es negativo y no hay porcentaje posible: la diferencia se informa
-    // solo en plata. Antes daba 0%, como si hubieras empatado con la inflación.
-    realReturn = { gain: valueArs - inflValueArs, pct: inflValueArs > 0 ? valueArs / inflValueArs - 1 : null, irr };
+    // El % se mide sobre la misma base que la ganancia sin descontar (lo máximo que llegaste a tener puesto, al
+    // cierre de cada día), pero en pesos de hoy. Antes era lo que tenés ÷ lo que valdría con inflación − 1: con
+    // muchas ventas esa base queda chica y el % real salía MAYOR que el nominal (+34,95% contra +17,49%).
+    const today = inflIdx.at(last.date);
+    let net = 0;
+    let peakReal = 0;
+    flows.forEach((f, i) => {
+      net += (f.amount * today) / inflIdx.at(f.date);
+      if (flows[i + 1]?.date !== f.date) peakReal = Math.max(peakReal, net);
+    });
+    const gain = valueArs - inflValueArs;
+    realReturn = { gain, pct: peakReal > 0 ? gain / peakReal : null, irr };
   }
 
   return {
