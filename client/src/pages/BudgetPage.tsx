@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, type Budget, type BudgetComparison, type BudgetKind } from '../api';
-import { money, pct } from '../format';
+import { money, parseNumberAr, pct } from '../format';
 import { Button, ErrorBox, Loading, inputCls } from '../components/ui';
 
 const MONTHS_SHOWN = 6;
@@ -32,19 +32,8 @@ const longMonthFmt = new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'nu
 const monthLabel = (m: string) => monthFmt.format(new Date(`${m}-01T00:00:00Z`)).replace('.', '');
 const longMonth = (m: string) => longMonthFmt.format(new Date(`${m}-01T00:00:00Z`));
 
-/**
- * "1.500.000", "1500000" o "1500000,50" → número. Vacío → null. NaN si no es un monto escrito como se escribe.
- * Antes se usaba Number() a secas, que también entiende "1e400" (infinito, que al guardarse llegaba vacío y
- * borraba el monto del mes sin avisar) o "0x10" (16). Ahora solo se aceptan dígitos, puntos de miles y coma decimal.
- */
-function parseAmount(text: string): number | null {
-  const t = text.trim().replace(/\$/g, '').replace(/\s/g, '');
-  if (!t) return null;
-  let n = NaN;
-  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) n = Number(t.replace(/\./g, '').replace(',', '.'));
-  else if (/^\d+([.,]\d+)?$/.test(t)) n = Number(t.replace(',', '.'));
-  return Number.isFinite(n) ? n : NaN;
-}
+// Los montos se leen como en el resto de la app (parseNumberAr en format.ts): "1.500.000", "1500000,50"…
+const parseAmount = parseNumberAr;
 
 const plain = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
 

@@ -34,6 +34,25 @@ export const pct = (v: number, decimals: 0 | 1 | 2 = 2) => pctFmt[decimals].form
 /** Peso o participación (sin signo, 1 decimal): "24,1%". */
 export const share = (v: number) => pctFmt[1].format(v).replace('+', '');
 
+/**
+ * Un número escrito como se escribe en Argentina, en cualquier campo de la app: "1.000" es mil, "1.500,50" es
+ * mil quinientos con cincuenta, "4932,5" y "4932.5" son lo mismo, y "0.125" es un octavo (nadie escribe miles
+ * empezando en 0). Vacío → null; cualquier otra cosa ("1e2", "-5", "0x10", "1,5,0") → NaN.
+ * Antes cada formulario leía distinto: en compra y venta, "1.000" de cantidad se registraba como 1 acción.
+ */
+export function parseNumberAr(text: string): number | null {
+  const t = text.trim().replace(/\$/g, '').replace(/\s/g, '');
+  if (!t) return null;
+  let n = NaN;
+  if (/^0[.,]\d+$/.test(t)) n = Number(t.replace(',', '.'));
+  else if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) n = Number(t.replace(/\./g, '').replace(',', '.'));
+  else if (/^\d+([.,]\d+)?$/.test(t)) n = Number(t.replace(',', '.'));
+  return Number.isFinite(n) ? n : NaN;
+}
+
+/** Un número para poner en un campo, con coma decimal y sin puntos de miles: 4932.5 → "4932,5". Así no se confunde al leerlo. */
+export const toInputNumber = (n: number) => n.toLocaleString('es-AR', { useGrouping: false, maximumFractionDigits: 10 });
+
 /** Con menos casos que esto, un porcentaje dice muy poco: no se muestra (el mismo mínimo que usa el servidor). */
 export const MIN_CASES = 10;
 /** "44,7%" de `hits` sobre `n`, o null si son muy pocos casos para un porcentaje. */

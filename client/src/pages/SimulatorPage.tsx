@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, type SimAlternative, type Simulation } from '../api';
 import { useSettings } from '../settings';
 import { sameView } from '../hooks';
-import { date, money, num, pct, todayIso, tone } from '../format';
+import { date, money, num, pct, todayIso, tone, parseNumberAr } from '../format';
 import { Button, ErrorBox, Field, Loading, inputCls } from '../components/ui';
 import { LineChart, type ChartLine } from '../components/LineChart';
 
@@ -194,7 +194,7 @@ export function SimulatorPage() {
 
   const run = (t = ticker) => {
     const clean = t.trim().toUpperCase();
-    const n = Number(amount);
+    const n = parseNumberAr(amount) ?? NaN;
     if (clean && n > 0 && from) setParams({ ticker: clean, amount: n, date: from });
   };
 
@@ -232,8 +232,11 @@ export function SimulatorPage() {
             ))}
           </datalist>
         </Field>
-        <Field label="Monto en pesos">
-          <input className={inputCls} type="number" min="1" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <Field
+          label="Monto en pesos"
+          hint={amount.trim() && !((parseNumberAr(amount) ?? 0) > 0) ? 'Escribí un monto mayor a 0, por ejemplo 1.000.000' : undefined}
+        >
+          <input className={inputCls} inputMode="decimal" placeholder="Ej: 1.000.000" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </Field>
         <Field label="Fecha">
           <input className={inputCls} type="date" max={todayIso()} value={from} onChange={(e) => setFrom(e.target.value)} />

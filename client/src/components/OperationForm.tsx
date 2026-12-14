@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type OperationType } from '../api';
 import { DATA_KEYS } from '../hooks';
-import { money, num, todayIso } from '../format';
+import { money, num, parseNumberAr, toInputNumber, todayIso } from '../format';
 import { Button, ErrorBox, Field, Modal, inputCls } from './ui';
 
 export interface OperationPrefill {
@@ -14,16 +14,10 @@ export interface OperationPrefill {
 
 const TITLES: Record<OperationType, string> = { COMPRA: 'compra', VENTA: 'venta', DIVIDENDO: 'dividendo' };
 
-/**
- * Un número como lo escribe una persona: "10" o "1500.50". Vacío → null; cualquier otra cosa → NaN.
- * Number() a secas acepta "1e2" (100) o "-5", y como se convertía acá, la regla del servidor contra "1e5"
- * nunca llegaba a aplicarse (es la misma regla: plainNumber en routes.ts).
- */
-function readNumber(text: string): number | null {
-  const t = text.trim();
-  if (!t) return null;
-  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
-}
+// Cantidad, precio y comisiones se leen como en el resto de la app: "1.000" es mil y "1.500,50" mil quinientos
+// con cincuenta (parseNumberAr en format.ts). Antes los campos eran numéricos del navegador, que toman el punto
+// como decimal: una cantidad de "1.000" se registraba como 1 acción, sin ningún aviso.
+const readNumber = parseNumberAr;
 
 export function OperationForm({
   ticker,
@@ -50,9 +44,9 @@ export function OperationForm({
   const isSell = type === 'VENTA' && !editing;
   const [date, setDate] = useState(prefill?.date ?? todayIso());
   const [quantity, setQuantity] = useState(prefill?.quantity != null ? String(prefill.quantity) : isDividend ? String(holding || '') : '');
-  const [price, setPrice] = useState(prefill?.price != null ? String(prefill.price) : '');
+  const [price, setPrice] = useState(prefill?.price != null ? toInputNumber(prefill.price) : '');
   const [priceTouched, setPriceTouched] = useState(isDividend || prefill?.price != null);
-  const [fees, setFees] = useState(prefill?.fees != null ? String(Math.round(prefill.fees * 100) / 100) : '');
+  const [fees, setFees] = useState(prefill?.fees != null ? toInputNumber(Math.round(prefill.fees * 100) / 100) : '');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [link, setLink] = useState('');
@@ -66,7 +60,7 @@ export function OperationForm({
     retry: false,
   });
   useEffect(() => {
-    if (closeAt.data && !priceTouched) setPrice(String(closeAt.data.close));
+    if (closeAt.data && !priceTouched) setPrice(toInputNumber(closeAt.data.close));
   }, [closeAt.data, priceTouched]);
 
   const save = useMutation({
@@ -88,13 +82,13 @@ export function OperationForm({
   // negativa el total mostraba "−$149.700".
   const problem =
     q !== null && Number.isNaN(q)
-      ? 'La cantidad tiene que ser un número entero, sin letras ni signos.'
+      ? 'La cantidad tiene que ser un número entero, sin letras ni signos (por ejemplo 1.000).'
       : q !== null && q <= 0
         ? 'La cantidad tiene que ser mayor a 0.'
         : q !== null && !Number.isInteger(q)
           ? 'La cantidad tiene que ser un número entero: no se operan fracciones de acciones.'
           : p !== null && Number.isNaN(p)
-            ? 'El precio tiene que ser un número, sin letras ni signos (por ejemplo 1500.50).'
+            ? 'El precio tiene que ser un número, sin letras ni signos (por ejemplo 1.500,50).'
             : p !== null && p <= 0
               ? 'El precio tiene que ser mayor a 0.'
               : f !== null && Number.isNaN(f)
@@ -126,10 +120,8 @@ export function OperationForm({
           </Field>
           <Field label={isDividend ? 'Acciones que tenías' : 'Cantidad'} hint={isSell ? `Tenés ${num(holding)}` : undefined}>
             <input
-              type="number"
-              min="1"
-              step="1"
               inputMode="numeric"
+              placeholder="Ej: 1.000"
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
               className={inputCls}
@@ -146,9 +138,8 @@ export function OperationForm({
             }
           >
             <input
-              type="number"
-              min="0"
-              step="any"
+              inputMode="decimal"
+              placeholder="Ej: 1.500,50"
               value={price}
               onChange={(e) => {
                 setPrice(e.target.value);
@@ -163,7 +154,7 @@ export function OperationForm({
             label={isDividend ? 'Retenciones (ARS)' : 'Comisiones (ARS)'}
             hint={isDividend ? 'Impuestos retenidos. Para CEDEARs suele ser 30%.' : 'Opcional. Suman al costo o restan a lo cobrado.'}
           >
-            <input type="number" min="0" step="any" value={fees} onChange={(e) => setFees(e.target.value)} className={inputCls} placeholder="0" />
+            <input inputMode="decimal" value={fees} onChange={(e) => setFees(e.target.value)} className={inputCls} placeholder="0" />
           </Field>
         </div>
 
