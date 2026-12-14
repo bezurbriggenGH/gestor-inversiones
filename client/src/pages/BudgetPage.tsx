@@ -32,12 +32,18 @@ const longMonthFmt = new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'nu
 const monthLabel = (m: string) => monthFmt.format(new Date(`${m}-01T00:00:00Z`)).replace('.', '');
 const longMonth = (m: string) => longMonthFmt.format(new Date(`${m}-01T00:00:00Z`));
 
-/** "1.500.000" o "1500000,50" → número. Vacío → null. NaN si no se entiende. */
+/**
+ * "1.500.000", "1500000" o "1500000,50" → número. Vacío → null. NaN si no es un monto escrito como se escribe.
+ * Antes se usaba Number() a secas, que también entiende "1e400" (infinito, que al guardarse llegaba vacío y
+ * borraba el monto del mes sin avisar) o "0x10" (16). Ahora solo se aceptan dígitos, puntos de miles y coma decimal.
+ */
 function parseAmount(text: string): number | null {
   const t = text.trim().replace(/\$/g, '').replace(/\s/g, '');
   if (!t) return null;
-  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return Number(t.replace(/\./g, '').replace(',', '.'));
-  return Number(t.replace(',', '.'));
+  let n = NaN;
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) n = Number(t.replace(/\./g, '').replace(',', '.'));
+  else if (/^\d+([.,]\d+)?$/.test(t)) n = Number(t.replace(',', '.'));
+  return Number.isFinite(n) ? n : NaN;
 }
 
 const plain = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
@@ -331,25 +337,31 @@ function AmountCell({ itemId, month, value, disabled, onSaved }: { itemId: numbe
     if (text === null) return;
     const amount = parseAmount(text);
     if (amount === (value ?? null)) return setText(null);
-    if (amount !== null && !(amount > 0)) return; // queda marcado en rojo hasta que se corrija
+    if (amount !== null && !(amount > 0)) return; // queda marcado en rojo, con el motivo, hasta que se corrija
     save.mutate(amount);
   };
-  const invalid = text !== null && parseAmount(text) !== null && !(parseAmount(text)! > 0);
+  const parsed = text === null ? null : parseAmount(text);
+  const invalid = parsed !== null && !(parsed > 0);
+  // El motivo se escribe debajo de la celda: antes solo aparecía al dejar el mouse encima
+  const problem = save.error ? save.error.message : invalid ? (Number.isNaN(parsed) ? 'No es un monto válido' : 'Tiene que ser mayor a 0') : null;
 
   return (
-    <input
-      value={shown}
-      disabled={disabled || save.isPending}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      inputMode="decimal"
-      placeholder={disabled ? '' : '—'}
-      title={save.error ? save.error.message : invalid ? 'Escribí un monto mayor a cero' : undefined}
-      className={`w-full rounded-md border bg-bg px-2 py-1 text-right text-sm outline-none transition focus:border-muted disabled:opacity-40 ${
-        invalid || save.error ? 'border-down' : 'border-line'
-      }`}
-    />
+    <>
+      <input
+        value={shown}
+        disabled={disabled || save.isPending}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        inputMode="decimal"
+        placeholder={disabled ? '' : '—'}
+        aria-invalid={problem != null}
+        className={`w-full rounded-md border bg-bg px-2 py-1 text-right text-sm outline-none transition focus:border-muted disabled:opacity-40 ${
+          problem ? 'border-down' : 'border-line'
+        }`}
+      />
+      {problem && <p className="mt-0.5 text-right text-[11px] leading-tight text-down">{problem}</p>}
+    </>
   );
 }
 

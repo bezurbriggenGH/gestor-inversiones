@@ -14,6 +14,17 @@ export interface OperationPrefill {
 
 const TITLES: Record<OperationType, string> = { COMPRA: 'compra', VENTA: 'venta', DIVIDENDO: 'dividendo' };
 
+/**
+ * Un número como lo escribe una persona: "10" o "1500.50". Vacío → null; cualquier otra cosa → NaN.
+ * Number() a secas acepta "1e2" (100) o "-5", y como se convertía acá, la regla del servidor contra "1e5"
+ * nunca llegaba a aplicarse (es la misma regla: plainNumber en routes.ts).
+ */
+function readNumber(text: string): number | null {
+  const t = text.trim();
+  if (!t) return null;
+  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+}
+
 export function OperationForm({
   ticker,
   type,
@@ -60,7 +71,7 @@ export function OperationForm({
 
   const save = useMutation({
     mutationFn: async () => {
-      const amounts = { date, quantity: Number(quantity), price: Number(price), fees: Number(fees || 0) };
+      const amounts = { date, quantity: q!, price: p!, fees: f ?? 0 };
       if (editId != null) await api.updateOperation(editId, amounts);
       else await api.addOperation(ticker, { type, ...amounts, note_title: title, note_body: body, note_link: link });
     },
@@ -70,16 +81,34 @@ export function OperationForm({
     },
   });
 
-  const q = Number(quantity) || 0;
-  const p = Number(price) || 0;
-  const f = Number(fees) || 0;
-  const total = type === 'COMPRA' ? q * p + f : q * p - f;
-  const tooMany = isSell && q > holding;
+  const q = readNumber(quantity);
+  const p = readNumber(price);
+  const f = readNumber(fees);
+  // Por qué todavía no se puede registrar. Antes el botón se apagaba sin decirlo, y con una cantidad en 0 o
+  // negativa el total mostraba "−$149.700".
+  const problem =
+    q !== null && Number.isNaN(q)
+      ? 'La cantidad tiene que ser un número entero, sin letras ni signos.'
+      : q !== null && q <= 0
+        ? 'La cantidad tiene que ser mayor a 0.'
+        : q !== null && !Number.isInteger(q)
+          ? 'La cantidad tiene que ser un número entero: no se operan fracciones de acciones.'
+          : p !== null && Number.isNaN(p)
+            ? 'El precio tiene que ser un número, sin letras ni signos (por ejemplo 1500.50).'
+            : p !== null && p <= 0
+              ? 'El precio tiene que ser mayor a 0.'
+              : f !== null && Number.isNaN(f)
+                ? 'Las comisiones tienen que ser un número, sin letras ni signos (o dejalas vacías).'
+                : null;
+  const missing = q === null || p === null;
+  const valid = !problem && !missing;
+  const total = valid ? (type === 'COMPRA' ? q! * p! + (f ?? 0) : q! * p! - (f ?? 0)) : null;
+  const tooMany = isSell && valid && q! > holding;
   // Compras y ventas solo se hacen de lunes a viernes (los dividendos los acredita el broker cualquier día)
   const weekend = !isDividend && /^\d{4}-\d{2}-\d{2}$/.test(date) && [0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
   // Más del doble o menos de la mitad del cierre de ese día: casi seguro un cero de más o de menos
   const close = closeAt.data?.close ?? 0;
-  const farFromClose = !isDividend && close > 0 && p > 0 && (p > close * 2 || p < close / 2);
+  const farFromClose = !isDividend && close > 0 && valid && (p! > close * 2 || p! < close / 2);
 
   return (
     <Modal title={`${editing ? 'Corregir' : 'Registrar'} ${TITLES[type]} de ${ticker}`} onClose={onClose}>
@@ -140,8 +169,9 @@ export function OperationForm({
 
         <div className="flex items-center justify-between rounded-lg bg-bg px-4 py-3 text-sm">
           <span className="text-muted">{type === 'COMPRA' ? 'Total a pagar' : isDividend ? 'Total cobrado (neto)' : 'Total a cobrar'}</span>
-          <span className="tabular font-semibold">{money(total, 'ARS')}</span>
+          <span className="tabular font-semibold">{total == null ? '—' : money(total, 'ARS')}</span>
         </div>
+        {problem && <p className="text-xs text-down">{problem}</p>}
         {tooMany && <p className="text-xs text-down">No podés vender más de lo que tenés.</p>}
         {/* Avisos que no frenan: puede ser un error de tipeo, pero también algo real */}
         {weekend && <p className="text-xs text-[#c9ab6a]">Esa fecha cae en fin de semana y BYMA no opera: revisá que sea la del día de la operación.</p>}
@@ -169,7 +199,8 @@ export function OperationForm({
         )}
 
         <ErrorBox error={save.error} />
-        <Button type="submit" variant="primary" disabled={save.isPending || tooMany || q <= 0 || p <= 0}>
+        {missing && !problem && <p className="text-xs text-muted">Completá la cantidad y el precio para registrar.</p>}
+        <Button type="submit" variant="primary" disabled={save.isPending || tooMany || !valid}>
           {save.isPending ? 'Guardando…' : editing ? 'Guardar cambios' : `Registrar ${TITLES[type]}`}
         </Button>
       </form>
