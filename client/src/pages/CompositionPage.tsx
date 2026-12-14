@@ -64,7 +64,7 @@ export function CompositionPage() {
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold tracking-tight">Composición</h1>
 
-      <ReviewBox review={data.review} />
+      <ReviewBox review={data.review} held={rows.length} />
 
       <PortfolioTreemap positions={rows} />
 
@@ -150,7 +150,17 @@ function reviewText(item: ReviewItem, limits: Review['limits']): { title: string
 }
 
 /** Para revisar: solo lo que salta. Si no salta nada, una línea que lo confirma. */
-function ReviewBox({ review }: { review: Review }) {
+function ReviewBox({ review, held }: { review: Review; held: number }) {
+  // Con un solo activo no se avisa la concentración (sería avisar lo obvio), pero tampoco se puede decir que
+  // "ningún activo pasa del 20%": ese activo es el 100%
+  if (held === 1)
+    return (
+      <p className="flex items-center gap-3 rounded-xl bg-panel px-5 py-3 text-sm text-muted">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-sm bg-[#b8964f]" />
+        Tenés un solo activo: toda tu cartera depende de cómo le vaya. Con más de uno, acá se avisa si alguno pesa más del{' '}
+        {share(review.limits.asset)}, si un sector pasa del {share(review.limits.sector)} o si hay activos que se mueven igual.
+      </p>
+    );
   if (review.items.length === 0)
     return (
       <p className="flex items-center gap-3 rounded-xl bg-panel px-5 py-3 text-sm text-muted">
