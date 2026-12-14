@@ -136,26 +136,42 @@ export function sortOps(ops: OperationRow[]): OperationRow[] {
   return [...ops].sort((a, b) => a.date.localeCompare(b.date) || TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || a.id - b.id);
 }
 
+/** Una venta sin respaldo: dice cuál operación es (`opId`), para que la importación marque solo esa fila. */
+export class ShortSaleError extends HttpError {
+  opId: number;
+  constructor(message: string, opId: number) {
+    super(409, message);
+    this.opId = opId;
+  }
+}
+
 /** Verifica que nunca se venda más de lo que se tenía en ese momento. */
 export function assertNoShortSelling(ops: OperationRow[], ticker = ''): void {
   let qty = 0;
+  let bought = false;
   for (const op of sortOps(ops)) {
-    if (op.type === 'COMPRA') qty += op.quantity;
-    else if (op.type === 'VENTA') {
+    if (op.type === 'COMPRA') {
+      qty += op.quantity;
+      bought = true;
+    } else if (op.type === 'VENTA') {
       if (op.quantity > qty + 1e-9) {
+        const when = op.date.split('-').reverse().join('/');
         if (qty < 1e-9) {
-          throw new HttpError(
-            409,
-            `${ticker ? ticker + ': h' : 'H'}ay una venta el ${op.date.split('-').reverse().join('/')} pero no hay compras anteriores cargadas. Cargá primero la compra.`,
+          // Si hubo compras pero ya se habían vendido todas, decir "no hay compras anteriores cargadas" era falso
+          throw new ShortSaleError(
+            bought
+              ? `${ticker ? ticker + ': e' : 'E'}l ${when} hay una venta, pero en ese momento no tenías ninguna: las que habías comprado ya las habías vendido.`
+              : `${ticker ? ticker + ': h' : 'H'}ay una venta el ${when} pero no hay compras anteriores cargadas. Cargá primero la compra.`,
+            op.id,
           );
         }
         // Las cantidades se muestran en la escala de esa fecha, como las cargaste: las operaciones vienen
         // ajustadas por los splits posteriores, y vender 40 YPFD teniendo 15 (antes del ×10) decía "400… había 150"
         const f = op.splitFactor ?? 1;
         const asLoaded = (n: number) => Math.round((n / f) * 1e6) / 1e6;
-        throw new HttpError(
-          409,
-          `${ticker ? ticker + ': e' : 'E'}l ${op.date.split('-').reverse().join('/')} se venderían ${asLoaded(op.quantity)} unidades, pero en ese momento había ${asLoaded(qty)}.`,
+        throw new ShortSaleError(
+          `${ticker ? ticker + ': e' : 'E'}l ${when} se venderían ${asLoaded(op.quantity)} unidades, pero en ese momento había ${asLoaded(qty)}.`,
+          op.id,
         );
       }
       qty -= op.quantity;

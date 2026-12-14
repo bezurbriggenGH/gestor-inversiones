@@ -8,6 +8,7 @@ import {
   buildAssetDetail,
   buildOperationDetail,
   buildPortfolio,
+  ShortSaleError,
   excludedAssets,
   exclusionReason,
   getRawOperations,
@@ -727,7 +728,13 @@ router.post('/import', async (req, res) => {
     try {
       assertNoShortSelling(adjusted, t);
     } catch (err) {
-      for (const r of newOps) if (r.type === 'VENTA') r.errors.push(err instanceof Error ? err.message : 'ventas sin respaldo');
+      // El error va en la fila de la venta que no tiene respaldo. Antes se pegaba en todas las ventas del archivo,
+      // también en las que estaban bien. Si la que falla es una venta ya cargada (una fila nueva cambió lo que
+      // tenías antes), va en las ventas nuevas, que son las que la causan.
+      const message = err instanceof Error ? err.message : 'ventas sin respaldo';
+      const row = err instanceof ShortSaleError ? newOps[err.opId - 1e12] : undefined;
+      if (row) row.errors.push(message);
+      else for (const r of newOps) if (r.type === 'VENTA') r.errors.push(message);
       continue;
     }
     // Dividendos: el mismo control que al cargarlos a mano (tenías el activo cerca de esa fecha)

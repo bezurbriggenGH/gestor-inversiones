@@ -458,3 +458,35 @@ describe('Días sin rueda', () => {
     assert.equal((await call('POST', '/alerts', { ticker: 'AAA', direction: 'ABAJO', price: '1e5' })).status, 400);
   });
 });
+
+describe('Ventas sin respaldo: el mensaje y la fila correcta', () => {
+  test('vender después de haber vendido todo: dice que no tenías ninguna, no que faltan compras', async () => {
+    run("INSERT INTO assets (ticker, symbol, name, type, last_sync) VALUES ('VTD', 'VTD.BA', 'Prueba', 'ACCION', ?)", Date.now());
+    run("INSERT INTO prices (ticker, date, close) VALUES ('VTD', '2025-02-03', 100)");
+    run("INSERT INTO user_assets (user_id, ticker) VALUES (1, 'VTD')");
+    run("INSERT INTO sync_state (key, value) VALUES ('splits:VTD', ?)", Date.now());
+    const op = (o: Record<string, unknown>) => call('POST', '/assets/VTD/operations', { type: 'COMPRA', quantity: 5, price: 100, fees: 0, ...o });
+    assert.equal((await op({ date: '2025-02-03' })).status, 201);
+    assert.equal((await op({ type: 'VENTA', date: '2025-02-04' })).status, 201); // vendí las 5
+    const r = await op({ type: 'VENTA', date: '2025-02-05', quantity: 1 });
+    assert.equal(r.status, 409);
+    assert.match(r.error!, /no tenías ninguna: las que habías comprado ya las habías vendido/);
+    assert.doesNotMatch(r.error!, /no hay compras anteriores/);
+  });
+
+  test('importar: el error va solo en la venta que no tiene respaldo, no en la venta que estaba bien', async () => {
+    // VTD: compré 5 y vendí 5. El archivo trae una compra de 3, una venta de 2 (bien) y una de 4 (le faltan 3)
+    const csv = [
+      'Fecha;Tipo;Ticker;Cantidad;Precio;Comision',
+      '10/02/2025;Compra;VTD;3;100;0',
+      '11/02/2025;Venta;VTD;2;100;0',
+      '12/02/2025;Venta;VTD;4;100;0',
+    ].join('\n');
+    const r = await call('POST', '/import', { csv, commit: false });
+    const filas = r.body.rows as { errors: string[] }[];
+    assert.match(filas[2].errors.join(), /se venderían 4 unidades, pero en ese momento había 1/);
+    // La venta de 2 no tiene el error de la otra: solo el aviso de que no se importa porque otra fila falló
+    assert.doesNotMatch(filas[1].errors.join(), /se venderían/);
+    assert.match(filas[1].errors.join(), /otra fila de VTD tiene un error/);
+  });
+});
