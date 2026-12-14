@@ -43,6 +43,11 @@ describe('Registro e ingreso', () => {
   test('el email tiene que ser válido', () => {
     assert.throws(() => register('Beto', 'beto-sin-arroba', 'clave-segura-3'), status(400));
   });
+
+  test('el nombre puede tener hasta 60 caracteres', () => {
+    assert.throws(() => register('B'.repeat(61), 'largo@test.com', 'clave-segura-4'), status(400));
+    assert.equal(register('B'.repeat(60), 'justo@test.com', 'clave-segura-4').name.length, 60);
+  });
 });
 
 describe('Límite de intentos de login', () => {

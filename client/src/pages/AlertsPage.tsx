@@ -7,6 +7,13 @@ import { money, pct, tone } from '../format';
 import { Button, ErrorBox, Field, Loading, inputCls } from '../components/ui';
 import { AlertForm } from '../components/AlertForm';
 
+/**
+ * El día en que se disparó, en hora argentina. La base lo guarda en hora universal ("2026-12-14 23:30:00" son las 20:30
+ * en Argentina): tomar los primeros 10 caracteres mostraba el día siguiente si se disparaba después de las 21.
+ */
+const firedOn = (utc: string) =>
+  new Date(`${utc.replace(' ', 'T')}Z`).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', year: 'numeric' });
+
 export function AlertsPage() {
   const { data, isLoading, error } = useAlerts();
   const portfolio = usePortfolio();
@@ -99,7 +106,7 @@ export function AlertsPage() {
                 </span>
                 {a.triggered_at ? (
                   <span className="text-muted">
-                    se disparó el {a.triggered_at.slice(0, 10).split('-').reverse().join('/')} a {money(a.trigger_price ?? 0, 'ARS')}
+                    se disparó el {firedOn(a.triggered_at)} a {money(a.trigger_price ?? 0, 'ARS')}
                   </span>
                 ) : (
                   a.current != null && (

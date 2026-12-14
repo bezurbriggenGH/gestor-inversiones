@@ -95,6 +95,8 @@ export function register(name: string, email: string, password: string): User {
   name = name.trim();
   email = email.trim().toLowerCase();
   if (name.length < 2) throw new HttpError(400, 'Ingresá tu nombre');
+  // El nombre se muestra en la barra lateral y en el Informe: uno de 5.000 letras desarmaba la pantalla
+  if (name.length > 60) throw new HttpError(400, 'El nombre puede tener hasta 60 caracteres');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Email inválido');
   if (password.length < 8) throw new HttpError(400, 'La contraseña debe tener al menos 8 caracteres');
   if (get('SELECT 1 FROM users WHERE email = ?', email)) throw new HttpError(409, 'Ya existe una cuenta con ese email');
