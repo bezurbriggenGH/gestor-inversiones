@@ -141,6 +141,28 @@ describe('Ganancias', () => {
     assert.ok(near(p.dayChange, 80)); // vendí a $108 lo que ayer valía $100
   });
 
+  test('una compra cargada después del último precio no suma a ese día: tenía 3 KO, subió $20 el viernes y compré 1 el lunes → +$60', () => {
+    // Último precio: viernes 05/06/2026 ($120; el jueves $100). La compra es del lunes 08/06, sin precio todavía.
+    const p = position(
+      [op('COMPRA', '2026-01-02', 3, 90), op('COMPRA', '2026-06-08', 1, 120)],
+      close('2026-06-05', 120),
+      close('2026-06-04', 100),
+    );
+    assert.ok(near(p.dayChange, 60)); // 3 × $20; antes 4 × $20 = $80
+    assert.ok(near(p.prevMarketValue, 300)); // la base del % también es con 3
+    assert.equal(p.marketValue, 4 * 120); // el valor de la cartera sí incluye la compra del lunes
+  });
+
+  test('una venta cargada después del último precio tampoco: tenía 3, vendí 1 el lunes → el viernes ganaste 3 × $20', () => {
+    const p = position(
+      [op('COMPRA', '2026-01-02', 3, 90), op('VENTA', '2026-06-08', 1, 120)],
+      close('2026-06-05', 120),
+      close('2026-06-04', 100),
+    );
+    assert.ok(near(p.dayChange, 60));
+    assert.equal(p.marketValue, 2 * 120);
+  });
+
   test('variación del día: un feriado largo en el medio no la borra (5 días corridos sin rueda)', () => {
     // Último precio el miércoles 27/03 y el siguiente el lunes 01/04: es la rueda anterior, cuenta
     const p = position([op('COMPRA', '2024-01-01', 10, 90)], close('2024-04-01', 110), close('2024-03-27', 100));

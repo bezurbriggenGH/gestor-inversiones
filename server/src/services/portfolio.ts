@@ -321,7 +321,18 @@ export function computePosition(
   // Variación del día: valor de hoy − valor de ayer − plata que pusiste hoy.
   // Lo comprado hoy se mide contra lo que pagaste, no contra el cierre de ayer:
   // tenías 10 a $100, hoy vale $110 y compraste 5 a $105 → 10 × $10 + 5 × $5 = $125 (no 15 × $10).
-  let heldYesterday = quantity;
+  // Lo operado DESPUÉS del último precio (una compra cargada el lunes, con el último precio del viernes) no
+  // participa del día del último precio: el viernes esa acción todavía no era tuya. Antes contaba: con 3 KO
+  // y una compra el lunes, "lo que ganaste el viernes" salía con 4 (+$80 en vez de +$60).
+  let heldAtLast = quantity;
+  if (last) {
+    for (const op of ops) {
+      if (op.date <= last.date) continue;
+      if (op.type === 'COMPRA') heldAtLast -= op.quantity;
+      else if (op.type === 'VENTA') heldAtLast += op.quantity;
+    }
+  }
+  let heldYesterday = heldAtLast;
   let cashToday = 0;
   if (last && prev) {
     for (const op of ops) {
@@ -337,7 +348,7 @@ export function computePosition(
     }
   }
   const prevMarketValue = Math.max(0, heldYesterday) * prevPrice;
-  const dayChange = marketValue - prevMarketValue - cashToday;
+  const dayChange = Math.max(0, heldAtLast) * price - prevMarketValue - cashToday;
 
   const position: Position = {
     quantity,
